@@ -318,6 +318,8 @@ sudo console-admin add-person --login LOGIN --machine home-pc --root /srv/work
   recorded, so updates keep it.
 - `add-machine` writes the machine's key into the file you name (0600, never printed). There is room for eight other
   machines in an installation's life, and a removed one's place isn't given to another.
+- For a computer of your own, `LOGIN` in `add-person` is the login you already have: your id and your authenticator stay
+  as they are, and you get the directory on that machine. A name that no login has yet makes a new login.
 - If a computer is lost, run `sudo console-admin remove-machine NAME`: its key stops working at once.
 - For a Windows PC, give `add-machine` the words `--paths windows`, and quote the root (`--root 'C:\code'`) or write
   `C:/code`: the server's shell takes a bare backslash away.

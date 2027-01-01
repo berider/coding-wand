@@ -145,9 +145,9 @@ rather build your own. [android-console/README.md](android-console/README.md) co
    Docker and no CLI. If your system is older and has Docker, there's a container:
    [deploy/console/container/README.md](deploy/console/container/README.md).
 3. **On a PC or a Mac by itself**, for one person, with no server and no domain:
-   [console/DESKTOP.md](console/DESKTOP.md). It hasn't run on a real Windows PC or a real Mac yet. It gives up the
-   separation that the server install has (the document says what you lose), and you update it from a terminal with
-   one command, not from the page.
+   [console/DESKTOP.md](console/DESKTOP.md). From your phone you reach it over Tailscale, or by an HTTPS name of your
+   own. It hasn't run on a real Windows PC or a real Mac yet. It gives up the separation that the server install has
+   (the document says what you lose), and you update it from a terminal with one command, not from the page.
 
 To put a Bot on another computer and join it to the console on your server, see [docs/LINUX.md](docs/LINUX.md),
 [docs/WINDOWS.md](docs/WINDOWS.md) or [docs/MACOS.md](docs/MACOS.md).
@@ -307,8 +307,9 @@ agent 碰的每个文件、每个结果都留在自己的机器上；没有任�
 2. **服务器上只放网页**，Bot 都在别的电脑上：同一个脚本多写一个词，`deploy/console/install.sh --no-bot`
    （[docs/CONSOLE.md](docs/CONSOLE.md) 第 3 节）。那台服务器上不用 Docker，也不用装 CLI。系统较旧、有 Docker 的，另有容器装法：
    [deploy/console/container/README.md](deploy/console/container/README.md)。
-3. **单独一台 PC 或 Mac**，一个人用，不要服务器和域名：[console/DESKTOP.md](console/DESKTOP.md)（英文）。它还没在真实的 Windows 电脑或
-   Mac 上跑过，没有服务器装法的那些隔离（文档里写明了少了什么），更新是在终端里敲一条命令，不在网页里。
+3. **单独一台 PC 或 Mac**，一个人用，不要服务器和域名：[console/DESKTOP.md](console/DESKTOP.md)（英文）。手机要连上它，走 Tailscale，
+   或者用你自己的 HTTPS 域名。它还没在真实的 Windows 电脑或 Mac 上跑过，没有服务器装法的那些隔离（文档里写明了少了什么），更新是在终端里
+   敲一条命令，不在网页里。
 
 在另一台电脑上装 Bot、接到你服务器上的控制台：[docs/LINUX.md](docs/LINUX.md)、[docs/WINDOWS.md](docs/WINDOWS.md)、[docs/MACOS.md](docs/MACOS.md)
 （都是英文，开头有中文摘要）。
