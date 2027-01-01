@@ -154,7 +154,8 @@ To put a Bot on another computer and join it to the console on your server, see 
 
 Whichever way you choose, the computer that does the work needs Python 3.12 or newer and at least one of the CLIs,
 logged in. If your own coding agent sets the console up for you, still make the login's secret and the one-time links
-in your own terminal: what an agent sees goes to its vendor.
+in your own terminal: what an agent sees goes to its vendor. The agent that does an install needs the network and has to
+write outside its working directory; if it runs in a sandbox, allow both in its own settings before it starts.
 
 ## What it isn't
 
@@ -313,7 +314,8 @@ agent 碰的每个文件、每个结果都留在自己的机器上；没有任�
 （都是英文，开头有中文摘要）。
 
 不管哪种，干活的那台电脑上都要装好并登录至少一个 CLI，还要有 Python 3.12 或更新的版本。控制台交给自己的编程 agent 去装也行，但登录用的密钥和
-一次性链接请在你自己的终端里生成：agent 看到的东西会发给它的服务商。
+一次性链接请在你自己的终端里生成：agent 看到的东西会发给它的服务商。负责安装的 agent 要能联网、能写它工作目录以外的地方；它要是在沙箱里
+跑，开始之前先在它自己的设置里把这两样放开。
 
 ## 它不是什么
 

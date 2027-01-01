@@ -17,7 +17,8 @@ the first to run it, the last section says what we'd like to hear back.
 
 This page is for the coding agent that does the install. It says what's particular to this Bot on a Mac. Install
 Homebrew, Python and the CLIs the way that suits the machine. (Carrying the key file over is for a person, not for the
-agent.)
+agent.) The install needs the network and writes outside the agent's working directory; an agent that runs in a sandbox
+needs both allowed before it starts.
 
 **The whole console on this Mac**, without a server, is another way: [console/DESKTOP.md](../console/DESKTOP.md).
 

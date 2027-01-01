@@ -8,7 +8,8 @@
 You need a server, and a subscription to one or more of the coding CLIs. This page is for you, and for the coding agent
 you may hand it to. It says what the console is, what you need, which commands to run and in what order, and what's
 particular to this project. Other projects' tools (nginx, certbot, an authenticator app) are named here, not taught:
-for those, go by their own documentation.
+for those, go by their own documentation. An agent that does the install needs the network and has to write outside its
+working directory; one that runs in a sandbox needs both allowed before it starts.
 
 ## 1. What it is
 
