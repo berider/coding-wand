@@ -399,6 +399,7 @@ export const T = {
   attachMore: 'More',
 
 
+  menuPerson: 'User id: {id}',
   menuDevice: 'Device: {device}',
   menuAuth: 'Devices and sign-in',
   menuVersion: 'Page version {version}',

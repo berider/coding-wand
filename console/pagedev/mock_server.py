@@ -1234,6 +1234,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_json(200, {
             "user": {"id": 10, "name": STORE.who["user"], "role": "member" if STORE.member else "owner"},
+            "person": {"id": 10},
             "device": {"id": 3, "name": STORE.who["device"]},
             "app": dict({"name": STORE.app_name(), "version": "0.1.0-mock"},
                         **({"language": STORE.language} if STORE.language else {})),

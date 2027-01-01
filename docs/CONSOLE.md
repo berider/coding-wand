@@ -333,7 +333,7 @@ WAND_NATIVE_SLASH=1
 WAND_ALLOWED_STREAM_IDS=1
 # The ids of the people who may use it: `list-people` on the server shows them.
 WAND_ALLOWED_USER_IDS=10
-# Your own id there.
+# Your own id there: the page's menu shows it.
 WAND_OWNER_USER_ID=10
 # Its own directories; they must hold the roots you gave with --machine.
 WAND_WORKSPACE_ROOTS=/srv/work

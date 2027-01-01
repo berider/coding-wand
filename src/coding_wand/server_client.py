@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import errno
 import http.client
 import json
 import logging
@@ -174,6 +175,7 @@ class Session:
 
         where = (scheme, host, port)
         connection = self._connection(where, connect_seconds)
+        broke = False
         try:
             try:
                 connection.sock.settimeout(connect_seconds)
@@ -183,6 +185,10 @@ class Session:
                 connection.request(method, target, body=body, headers=sent)
             except TimeoutError as exc:
                 raise ConnectionError("the request could not be sent in its time") from exc
+            except OSError as exc:
+                if exc.errno not in (errno.EPIPE, errno.ECONNRESET, errno.EPROTOTYPE):
+                    raise
+                broke = True
             try:
                 connection.sock.settimeout(read_seconds)
                 raw = connection.getresponse()
@@ -203,7 +209,7 @@ class Session:
             raise ConnectionError(f"the connection broke: {_why(exc)}") from exc
 
         def done(whole: bool) -> None:
-            if whole and not raw.will_close:
+            if whole and not raw.will_close and not broke:
                 self._keep(where, connection)
             else:
                 connection.close()

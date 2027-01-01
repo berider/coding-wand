@@ -433,6 +433,7 @@ async function main() {
       await page.click('#menu-button');
       await page.locator('#menu').waitFor();
       assert.strictEqual(await page.locator('#menu-user').innerText(), '阿澄');
+      assert.strictEqual(await page.locator('#menu-person').innerText(), '用户 ID：10');
       assert.strictEqual(await page.locator('#menu-device').innerText(), '设备：手机 Chrome');
       assert.strictEqual(await page.locator('#menu-auth').innerText(), '设备与登录');
       assert.strictEqual(await page.locator('#menu-auth').getAttribute('href'), '/auth/');

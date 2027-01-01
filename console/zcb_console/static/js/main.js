@@ -99,6 +99,7 @@ const el = {
   removedLine: $('removed-line'),
   menu: $('menu'),
   menuUser: $('menu-user'),
+  menuPerson: $('menu-person'),
   menuDevice: $('menu-device'),
   menuVersion: $('menu-version'),
   menuVersionHere: $('menu-version-here'),
@@ -970,6 +971,10 @@ function applyMe(me) {
   document.title = titleFor(name, unreadCount(state.convs));
   el.appName.textContent = name;
   el.menuUser.textContent = user.name || '';
+
+  const personId = me.person && Number.isInteger(me.person.id) ? me.person.id : null;
+  el.menuPerson.textContent = personId === null ? '' : t('menuPerson', { id: personId });
+  show(el.menuPerson, personId !== null);
   el.menuDevice.textContent = t('menuDevice', { device: device.name || '' });
   el.menuVersion.textContent = t('menuVersion', { version: app.version || '' });
   state.limits = Object.assign({}, DEFAULT_LIMITS, me.limits || {});

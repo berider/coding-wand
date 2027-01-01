@@ -13,6 +13,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -32,6 +33,7 @@ from coding_wand.config import KeyfileError
 EMAIL, KEY = "wand-bot@example.test", "made-up-key-0123456789"
 OK = {"result": "success", "msg": ""}
 CUT = "cut"
+EARLY = "early"
 REFUSED = f"ConnectionRefusedError: [Errno {errno.ECONNREFUSED}] {os.strerror(errno.ECONNREFUSED)}"
 PROXY_NAMES = ("http_proxy", "https_proxy", "all_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")
 
@@ -50,6 +52,21 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     def _serve(self) -> None:
         stand = self.server
+        with stand.changed:
+            early = stand.script.popleft() if stand.script and isinstance(stand.script[0], tuple) and stand.script[0][0] == EARLY else None
+        if early is not None:
+            with stand.changed:
+                stand.requests.append({"method": self.command, "path": self.path, "body": b"", "connection": id(self.connection),
+                                       "headers": {k.lower(): v for k, v in self.headers.items()}})
+                stand.changed.notify_all()
+            self.send_response(early[1])
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(early[2])))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(early[2])
+            self.close_connection = True
+            return
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         with stand.changed:
             stand.requests.append({
@@ -493,6 +510,17 @@ class Files(Case):
         self.assertEqual((len(self.stand.requests), self.sleeps), (3, [2.0, 10.0]))
         for request in self.stand.requests:
             self.assertEqual(file_in(request["body"])[1], self.BYTES, "the file from its beginning each time")
+
+    @unittest.skipUnless(sys.platform == "linux", "what is left to read of a line the other end closed is the system's")
+    def test_a_refusal_that_comes_before_the_upload_is_through_is_read(self) -> None:
+        refusal = {"result": "error", "msg": "too large", "code": "BAD_REQUEST"}
+        for _ in range(2):
+            handle = io.BytesIO(bytes(32 * 1024 * 1024))
+            handle.name = "big.bin"
+            self.stand.script.append((EARLY, 413, json.dumps(refusal).encode()))
+            self.assertEqual(self.client.upload_file(handle), {**refusal, "status_code": 413})
+        self.assertEqual(len(self.stand.requests), 2)
+        self.assertEqual(self.client.get_profile(), OK)
 
     def test_a_download_arrives_byte_for_byte_and_a_refusal_has_its_status(self) -> None:
         transport = tz.ServerTransport(self.client, fetch=tz.build_fetcher(self.client), sleep=self.sleeps.append)

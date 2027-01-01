@@ -37,7 +37,7 @@ You need:
 
 - the key file that `add-machine` wrote. Carry it over yourself, with `scp` or on a stick, never through a chat or an
   agent. Then delete the copy on the server: the console doesn't need it;
-- the ids of the people who may use this Mac (`sudo console-admin list-people`);
+- the ids of the people who may use this Mac (`sudo console-admin list-people`; each person's own is in the page's menu);
 - the directories you gave with `--root`. They are directories of this Mac, written with the letters as they are on disk.
 
 **On the Mac**, in a terminal of the logged-in desktop session:

@@ -121,7 +121,8 @@ Known gaps on Windows:
 
 **First, on the console's server**: section 6 of [CONSOLE.md](CONSOLE.md) has the commands. For a PC, `add-machine` takes
 the words `--paths windows`, and the directories you give with `--root` are the PC's (`C:/code`). Bring three things from
-there: the key file, the ids of the people who may use this PC (`sudo console-admin list-people`), and those directories.
+there: the key file, the ids of the people who may use this PC (`sudo console-admin list-people`; each person's own is in
+the page's menu), and those directories.
 Carry the key file over yourself, with `scp` or on a stick, never through a chat or an agent. Then delete the copy on the
 server: the console doesn't need it.
 

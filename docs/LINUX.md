@@ -58,7 +58,8 @@ and `console-admin add-person … --machine`. Bring three things from there:
 
 - **The key file** that `add-machine` wrote. Carry it over yourself, with `scp` or on a stick, never through a chat or an
   agent. Then delete the copy on the server: the console doesn't need it.
-- **The ids** of the people who may use this computer: `sudo console-admin list-people` shows them. The first person has 10.
+- **The ids** of the people who may use this computer: `sudo console-admin list-people` shows them, and each person sees
+  their own in the page's menu. The first person has 10.
 - **The directories** that were given with `--root`. They must be directories of this computer.
 
 ## 2. Install the Bot

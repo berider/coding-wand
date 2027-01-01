@@ -134,6 +134,7 @@ def me(app: App, request: Request) -> Response:
     identity, person = require(app, request)
     return json_response({
         "user": {"id": identity.user_id, "name": identity.user_name, "role": identity.role},
+        "person": {"id": person["id"]},
         "device": {"id": identity.device_id, "name": identity.device_name},
         "app": {"name": app.config.app_name, "version": __version__, "language": app.config.language},
         "limits": {"max_upload_bytes": app.config.max_upload_bytes, "max_message_chars": app.config.max_message_chars},

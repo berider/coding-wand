@@ -37,6 +37,7 @@ class SessionTests(Base):
     def test_me(self) -> None:
         self.assertEqual(self.ada.json("GET", "/c/me"), (200, {
             "user": {"id": 1, "name": "Ada", "role": "owner"},
+            "person": {"id": 10},
             "device": {"id": 1, "name": "测试手机"},
             "app": {"name": "我的魔杖", "version": "0.1.0", "language": "zh"},
             "limits": {"max_upload_bytes": 50 * 1024 * 1024, "max_message_chars": 20000},
@@ -44,6 +45,7 @@ class SessionTests(Base):
             "machines": [{"id": 1, "name": "本机", "connected": False, "removed": False}],
         }))
         self.assertEqual(self.ben.json("GET", "/c/me")[1]["user"], {"id": 2, "name": "Ben", "role": "member"})
+        self.assertEqual(self.ben.json("GET", "/c/me")[1]["person"], {"id": 11})
 
     def test_no_route_of_the_table_is_forgotten(self) -> None:
         from zcb_console import phone_api

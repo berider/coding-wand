@@ -400,6 +400,7 @@ export const T = {
   attachMore: '更多',
 
 
+  menuPerson: '用户 ID：{id}',
   menuDevice: '设备：{device}',
   menuAuth: '设备与登录',
   menuVersion: '页面 {version}',

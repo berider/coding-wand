@@ -767,6 +767,7 @@ async function main() {
       await page.locator('#menu-button').click();
       await page.locator('#menu').waitFor();
       assert.strictEqual(await page.locator('#menu-user').innerText(), 'ada');
+      assert.strictEqual(await page.locator('#menu-person').innerText(), '用户 ID：10');
       assert.strictEqual(await page.locator('#menu-device').innerText(), '设备：测试手机');
       assert.strictEqual(await page.locator('#menu-version').innerText(), '页面 0.1.0');
       assert.strictEqual(await page.locator('#menu-auth').innerText(), '设备与登录');
@@ -1087,7 +1088,8 @@ async function main() {
       await page.locator('#ask-layer').waitFor();
       await page.locator('#ask-yes').click();
       await page.locator('#messages .msg-action', { hasText: '你点了：解除绑定' }).waitFor();
-      await botSays(page, '解除').waitFor();
+
+      await botSays(page, '不再连着 CLI 的会话').waitFor();
       await layersClosed();
       await backToList(page);
       await page.locator('#new-button').click();
