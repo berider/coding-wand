@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The page's own colours (bg, text and accent in console/zcb_console/static/app.css). Dark: values-night. -->
+<resources>
+    <color name="background">#f6f6f4</color>
+    <color name="text">#1b1d21</color>
+    <color name="accent">#4452c4</color>
+    <!-- Android 8.0 always draws light icons in the navigation bar, so there it stays black; from 8.1: values-v27. -->
+    <color name="navigation_bar">#000000</color>
+    <!-- The ground at the edge of the icon's picture. -->
+    <color name="ic_launcher_background">#0e1723</color>
+</resources>

@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coding-wand"
+version = "0.1.0"
+description = "Wand: the Claude Code, Codex and Antigravity on your own computer, from your phone"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "PolyForm-Noncommercial-1.0.0"
+authors = [{name = "berider"}]
+dependencies = [
+    "pillow>=11",
+    "pygments>=2.15",
+]
+
+[project.urls]
+Homepage = "https://github.com/berider/coding-wand"
+Repository = "https://github.com/berider/coding-wand"
+Issues = "https://github.com/berider/coding-wand/issues"
+
+[project.scripts]
+coding-wand = "coding_wand.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

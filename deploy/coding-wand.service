@@ -1,0 +1,58 @@
+# Wand's Bot: the template of its system unit. deploy/install.sh fills in @USER@, @GROUP@, @HOME@,
+# @REPO@, @CONFIG@, @RWPATHS@ and the unit's name, and installs the result. Logs go to the journal:
+#   journalctl -u @UNIT@ -f
+[Unit]
+Description=Wand (Claude Code / Codex / Antigravity bridge)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@REPO@
+Environment=PYTHONPATH=@REPO@/src
+Environment=PYTHONUNBUFFERED=1
+# systemd's default PATH lacks ~/.local/bin, where the CLI installers (and uv) put their programs:
+# the Bot and the commands its agents run must find claude, codex, agy and uv by name.
+Environment=PATH=@HOME@/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@REPO@/.venv/bin/python -m coding_wand --env-file @CONFIG@ listen
+# Exit status 75 is "/restart": start again with the new code.
+Restart=on-failure
+RestartForceExitStatus=75
+RestartSec=10
+# The listener finishes its current long poll (up to 90 s) before exiting;
+# running turns are interrupted and reported to their topics.
+TimeoutStopSec=150
+KillMode=mixed
+
+# Confinement: the Bot, and everything the CLIs run for it, can never gain
+# privileges (sudo and setuid fail) or capabilities.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+# Read-only system; only the user's home (CLI login, IDE session files, Bot
+# state/data), the repository, the workspace roots and tmp are writable.
+ProtectSystem=strict
+ReadWritePaths=@RWPATHS@
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+# Memory limits for a small (4 GB) machine. Raise them on a bigger one. There's a hard limit on
+# memory and one on swap. When both are used up, the kernel ends the process of this service that
+# holds the most memory, within seconds. The service goes on (OOMPolicy=continue), and the Bot
+# says so in the chat.
+# MemoryHigh= isn't used, because it ends nothing: it slows down every process of the service, and
+# one command could then hold up every topic of the Bot. Leaving out the limit on swap would come to
+# the same: the limit on memory isn't reached while there's swap to move pages to.
+MemoryMax=1536M
+MemorySwapMax=1024M
+OOMPolicy=continue
+
+[Install]
+WantedBy=multi-user.target

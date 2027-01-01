@@ -1,0 +1,12 @@
+# Wand's console: watch for an update asked for in the page. deploy/console/install.sh fills in this file and installs
+# it. The service writes one file. As soon as it's there, systemd starts the unit of the same name, @RELEASE_UNIT@,
+# which removes the file before it does anything else. If another file comes while that unit runs, systemd starts it
+# again when it has ended.
+[Unit]
+Description=Console (watching for a new version asked for in the page)
+
+[Path]
+PathExists=@REQUEST@
+
+[Install]
+WantedBy=multi-user.target

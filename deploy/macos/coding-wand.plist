@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Wand's Bot: the template of its per-user LaunchAgent on macOS. deploy/macos/install-agent.sh fills in
+  the name, the repository, the settings, the logs and PATH, as absolute paths (launchd expands neither ~
+  nor $HOME), and installs the result as ~/Library/LaunchAgents/@LABEL@.plist. launchd.plist(5)
+  describes the keys.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>@LABEL@</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>@REPO@/.venv/bin/python</string>
+    <string>-m</string>
+    <string>coding_wand</string>
+    <string>--env-file</string>
+    <string>@CONFIG@</string>
+    <!-- The Bot's own log, rotated at 5 MB; Console.app shows ~/Library/Logs. -->
+    <string>--log-file</string>
+    <string>@LOGS@/bot.log</string>
+    <string>listen</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>@REPO@</string>
+
+  <!-- A LaunchAgent doesn't get the login shell's environment, so PATH must name the directories of
+       claude, codex, agy, uv and git (the installer finds them on its own PATH). -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PYTHONPATH</key>
+    <string>@REPO@/src</string>
+    <key>PYTHONUNBUFFERED</key>
+    <string>1</string>
+    <key>PYTHONUTF8</key>
+    <string>1</string>
+    <key>LANG</key>
+    <string>en_US.UTF-8</string>
+    <key>PATH</key>
+    <string>@PATH@</string>
+  </dict>
+
+  <!-- Start again after a non-zero exit (75: /restart and /upgrade; 2: a configuration error) and
+       after a crash. After exit 0 (`launchctl bootout` stopped it with SIGTERM) it stays stopped.
+       SuccessfulExit=false: "the job will be restarted in the inverse condition". -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+    <key>Crashed</key>
+    <true/>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <!-- At most one start every 10 s, as RestartSec=10 in the Linux unit. -->
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <!-- Seconds from SIGTERM to SIGKILL, as TimeoutStopSec=150 in the Linux unit: the Bot finishes
+       its long poll (up to 90 s) and waits for its turns to wind down. -->
+  <key>ExitTimeOut</key>
+  <integer>150</integer>
+  <!-- Without this key the type is Standard, whose CPU and I/O are throttled. Interactive has the limits
+       of an app, "that is to say, none", which the builds and tests of the agents need. -->
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <!-- Only in the logged-in GUI session: the login keychain is unlocked there, and someone can
+       answer macOS's permission prompts. -->
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
+
+  <!-- What the Bot prints before its own log is set up (a traceback at the start, say). After that,
+       only warnings and errors go here as well. -->
+  <key>StandardOutPath</key>
+  <string>@LOGS@/launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>@LOGS@/launchd.log</string>
+</dict>
+</plist>

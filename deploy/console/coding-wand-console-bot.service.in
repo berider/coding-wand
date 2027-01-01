@@ -1,0 +1,84 @@
+# The console's own Bot, and the CLIs it runs. deploy/console/install.sh fills in this file and installs it. It's the
+# same as the Bot's own system unit (deploy/coding-wand.service: same user, same CLI logins, same workspace roots, same
+# confinement), but it starts from the installed program tree with the console's settings, and it's logged in to the
+# console service.
+# Logs go to the journal and nowhere else: journalctl -u @BOT_UNIT@
+[Unit]
+Description=Console (Bot: Claude Code / Codex / Antigravity bridge)
+# The service starts first. With Requires= and After=, this unit is stopped and restarted together with the service,
+# even when the service ends by itself and systemd starts it again. So the Bot never holds on to a queue of a service
+# that is gone. (BindsTo= isn't used: it would stop the Bot when the service fails, and leave it stopped.)
+After=network-online.target @SERVICE_UNIT@
+Wants=network-online.target
+Requires=@SERVICE_UNIT@
+
+[Service]
+Type=simple
+User=@BOT_USER@
+Group=@BOT_GROUP@
+WorkingDirectory=@BOT_DIR@
+Environment=PYTHONPATH=@OPT@/app/src
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+# Nothing is imported from the working directory. The Bot's user can write there, and so can every agent. Without this
+# line, the Bot would import a json.py left there at its next start, whatever version is installed.
+# This is for the Bot and the helpers it starts itself. The CLIs get only a short list of variables from the Bot, and
+# this one isn't on it, so nothing changes for the agents' own Python programs.
+Environment=PYTHONSAFEPATH=1
+# systemd's default PATH lacks ~/.local/bin, where the CLI installers (and uv) put their programs:
+# the Bot and the commands its agents run must find claude, codex, agy and uv by name.
+Environment=PATH=@BOT_HOME@/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@OPT@/venv/bin/python -m coding_wand --env-file @ETC@/bot.env listen
+# Exit status 75 is "/bot restart": start again. The pause is fixed. systemd can also make it grow, but it counts every
+# automatic restart for that, "/bot restart" too, so it would only get longer and longer.
+Restart=on-failure
+RestartForceExitStatus=75
+RestartSec=10
+# The Bot finishes its current long poll before it exits. Running turns are interrupted, and their chats say so.
+TimeoutStopSec=150
+KillMode=mixed
+
+# Confinement, as in deploy/coding-wand.service: the Bot, and everything the CLIs run for it, can never gain
+# privileges (sudo and setuid fail) or capabilities.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+# The system is read-only. Only the user's home (CLI logins and session files), the workspace roots, tmp and this Bot's
+# own state and data are writable. The program tree and the settings belong to root.
+ProtectSystem=strict
+ReadWritePaths=@RWPATHS@
+# The Bot can't see the console service's own files (the login secrets are in its databases).
+InaccessiblePaths=-@INSTANCE@
+# Nothing in this unit may listen on the service's two ports, over IPv4 or IPv6, and every command of an agent is in this
+# unit. If one of them held a port while the service is stopped for an update, it would get what nginx hands the
+# service: your cookie and codes. The ports are below 1024, where this unit can't listen anyway, because it has no
+# capability. These lines are for a machine whose net.ipv4.ip_unprivileged_port_start was lowered. The service's own
+# unit allows itself those two ports and nothing else (SocketBindAllow=).
+SocketBindDeny=tcp:@PHONE_PORT@
+SocketBindDeny=tcp:@BOT_PORT@
+@MACHINES@# The same for the way in for Bots elsewhere (install.sh --machines).
+@MACHINES@SocketBindDeny=tcp:@REMOTE_PORT@
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+# Memory: the same limits as in deploy/coding-wand.service. They're sized for one Bot on a small machine. If this is the
+# user's only Bot (install.sh --only-bot), they fit it just as well. In a trial it runs beside the existing Bot, and the
+# limits of both units together are more than a 4 GB machine has. But they're limits and not reservations, and a trial
+# runs only two turns at once (bot.env), so it adds little.
+# There's a hard limit on memory and one on swap. When both are used up, the kernel ends the process of this unit that
+# holds the most memory. The Bot goes on (OOMPolicy=continue) and says so in the chat.
+# MemoryHigh= must not be used without the hard limit: over it, the kernel ends nothing and slows down every process of
+# the unit, the Bot included. Here it's 5% under the hard limit. A command that keeps growing is then slowed down for
+# well under a minute before it's ended, and doesn't hold up every chat.
+MemoryHigh=1460M
+MemoryMax=1536M
+MemorySwapMax=1024M
+OOMPolicy=continue
+
+[Install]
+WantedBy=multi-user.target

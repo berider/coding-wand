@@ -1,0 +1,5 @@
+{
+ "claude": {"label": "A", "name": "Claude Code · Fable 5.2", "model": "claude-fable-5-2", "effort": "xhigh"},
+ "codex": {"label": "B", "name": "Codex · GPT-6.2 Astra", "model": "gpt-6.2-astra", "effort": "high"},
+ "agy": {"label": "C", "name": "Antigravity · Gemini 4 Neon (XHigh)", "model": "gemini-4-neon-xhigh"}
+}

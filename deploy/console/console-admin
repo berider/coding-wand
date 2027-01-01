@@ -1,0 +1,436 @@
+#!/bin/bash
+# Wand's console: the commands to manage people, devices, your own buttons, the audit log and the installed
+# version. Run them with sudo (deploy/console/install.sh installs this as /usr/local/sbin/console-admin).
+#
+#   sudo console-admin add-person --login NAME [--role owner|member] [--name "…"] --root DIR [--root DIR ...]
+#                                                                add a person in one step: the login NAME
+#                                                                (letters, digits, _ - .), made if it isn't there
+#                                                                yet, and the directories their sessions may open
+#                                                                in. For a new login, the TOTP secret is printed
+#                                                                once: put it into the authenticator app. --name:
+#                                                                what the Bot calls the person
+#   sudo console-admin link NAME                                 make a one-time link (good for 10 minutes) that
+#                                                                sets up a device
+#   sudo console-admin add-user NAME [--role owner|member]       make only the login (add-person --login does both)
+#   sudo console-admin add-person --auth-user N --name NAME --root DIR [--root DIR ...]
+#                                                                add a person for a login that exists, by its id
+#   sudo console-admin list-users | list-people                  list the logins, or the people
+#   sudo console-admin devices [NAME]                            list the devices that are set up
+#   sudo console-admin revoke DEVICE_ID                          sign one device out
+#   sudo console-admin logout-all [NAME]                         sign out every device of one person, or of everybody
+#   sudo console-admin reset-totp NAME                           make a new TOTP secret. It signs the person's
+#                                                                devices out
+#   sudo console-admin lock NAME | unlock NAME                   lock a person out, or let them in again
+#   sudo console-admin audit [--tail N]                          show the last lines of the audit log
+#   sudo console-admin buttons FILE                              install your own buttons (docs/CONSOLE.md). FILE is
+#                                                                checked the way the service will read it. If it
+#                                                                passes, it becomes the instance's buttons.json,
+#                                                                without a restart. If it doesn't, nothing changes,
+#                                                                and the reason is printed
+#   sudo console-admin buttons --show | --remove                 print the installed file, or remove it
+#   sudo console-admin adopt --person N < plan.json              make chats for CLI sessions that exist, as a plan
+#                                                                (JSON) on standard input says. (Plans come from a
+#                                                                migration tool that isn't part of this release)
+#   sudo console-admin adopt --check --person N < plan.json > taken.json
+#                                                                the same without writing anything. It says which
+#                                                                sessions would get a chat, and which topics are
+#                                                                one already (those go to standard output, so that
+#                                                                the plan can be made again)
+#   sudo console-admin add-machine NAME --keyfile FILE [--paths posix|windows]
+#                                                                add a Bot on another machine (docs/CONSOLE.md,
+#                                                                "Another computer in the same page"). Its keyfile,
+#                                                                which has its key in it, is written to FILE, 0600,
+#                                                                and never shown. FILE must not exist yet. It's
+#                                                                made by you, the user who runs sudo, with your
+#                                                                rights. If root itself runs this, every directory
+#                                                                from / down to FILE's must belong to root, be
+#                                                                writable by nobody else, and not be a link
+#   sudo console-admin add-person --login NAME --machine MACHINE [--root DIR ...]
+#                                                                set the person's directories on that machine. They
+#                                                                replace the ones set before; without --root, the
+#                                                                person has none there
+#   sudo console-admin rename-machine NAME NEW | remove-machine NAME | list-machines
+#                                                                remove-machine: the machine's key stops working.
+#                                                                Its chats stay, and you can still read them
+#   sudo console-admin install [--version SHA] [--only-bot | --trial] [--machines] [--hide DIR]
+#                                                                install a version with the words of the last
+#                                                                installation. SHA is a commit of the repository
+#                                                                the console was installed from, by the 40 digits of
+#                                                                its name. Without --version, the installed version
+#                                                                is installed again.
+#                                                                --only-bot, --trial: what the console's Bot is from
+#                                                                this run on.
+#                                                                --machines, --hide DIR: add this installer word to
+#                                                                the recorded ones. A console without a Bot
+#                                                                (install.sh --no-bot) takes only --version and
+#                                                                --hide, and has --machines already. This isn't for
+#                                                                a console in a container: install a version there
+#                                                                with deploy/console/container/setup
+#
+# For a console in a container the commands are the same (deploy/console/container/setup installs this file too). If
+# no console is installed here without a container, the container coding-wand-console is used. To use another one, name
+# it first of all: sudo console-admin --container NAME list-people
+#
+# Every command except `buttons` and `install` is the command of the same name in the login module (python -m
+# zcb_auth) or in the service (python -m zcb_console). They run as the service's own user on the installed instance,
+# and so does `buttons`. A TOTP secret and a link appear on this terminal only. They're written to no log and no file.
+# `install` runs as root: it starts root's own copy of release.sh, from the installed version, and nothing from a
+# checkout. In a container, each command runs inside it, as its user.
+set -euo pipefail
+# Root's own PATH, whatever the caller's was: the directories in Ubuntu's secure_path, all of them root's.
+# Some machines have a sudo that keeps the caller's PATH. Without this line, the tools named below would
+# there be looked up wherever the caller says.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
+shopt -u patsub_replacement 2>/dev/null || true   # keep `&` literal in ${var//pattern/replacement}
+SERVICE_USER="codingwandconsole"
+OPT="/opt/coding-wand-console"
+VAR="/var/lib/coding-wand-console"
+# An installation from before the rename keeps its old names (deploy/console/layout.sh, "The old names").
+if [ -d "${OPT%/*}/zcb-console" ] || [ -d "${VAR%/*}/zcb-console" ]; then
+    SERVICE_USER="zcbconsole"; OPT="${OPT%/*}/zcb-console"; VAR="${VAR%/*}/zcb-console"
+fi
+INSTANCE="$VAR/service"
+PEOPLE_FIRST=10; PEOPLE_LAST=29
+
+die() { printf '%s\n' "$*" >&2; exit 1; }
+usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
+misused() { printf 'console-admin: %s\n' "$1" >&2; exit 2; }
+
+CONTAINER=""
+if [ "${1:-}" = --container ]; then
+    [[ "${2:-}" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || misused "--container needs the container's name, and the command after it"
+    CONTAINER="$2"; shift 2
+fi
+command="${1:-}"
+case "$command" in
+    add-user|reset-totp|link|list-users|devices|revoke|logout-all|lock|unlock|audit) module=zcb_auth ;;
+    add-person|list-people|adopt|add-machine|rename-machine|remove-machine|list-machines) module=zcb_console ;;
+    buttons) module=buttons ;;
+    install) module=release ;;
+    ""|-h|--help|help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+esac
+shift
+# The arguments are checked before anything runs.
+case "$command" in
+    buttons)
+        [ $# -eq 1 ] || misused "buttons needs exactly one of these: a FILE, --show or --remove"
+        case "$1" in
+            --show|--remove) ;;
+            -*) misused "buttons needs a FILE, --show or --remove, not $1" ;;
+        esac ;;
+    adopt)
+        # The plan is a file of the Bot's user, in a directory that the service's user can't enter. So the shell that
+        # calls this opens it, and the service's user reads what comes in on standard input.
+        # The service's parser also takes the first letters of an option, so every form of these two is refused.
+        for word in "$@"; do
+            case "$word" in
+                --d|--di|--dir|--d=*|--di=*|--dir=*|--pl|--pla|--plan|--pl=*|--pla=*|--plan=*)
+                    misused "adopt needs --person N, and the plan on standard input: sudo console-admin adopt --person N < plan.json" ;;
+            esac
+        done
+        [ ! -t 0 ] || misused "adopt reads the plan from standard input: sudo console-admin adopt --person N < plan.json" ;;
+    add-machine)
+        # The keyfile has the machine's key in it, and it's written where only you can read it (below). So the file
+        # must be named once, with --keyfile in full: the service's parser would also take its first letters.
+        KEYFILE=""; WORDS=(); expect=no
+        for word in "$@"; do
+            if [ "$expect" = yes ]; then KEYFILE="$word"; expect=no; WORDS+=(--keyfile @KEYFILE@); continue; fi
+            case "$word" in
+                --keyfile) [ -z "$KEYFILE" ] || misused "add-machine takes --keyfile FILE only once"; expect=yes ;;
+                --keyfile=*) [ -z "$KEYFILE" ] || misused "add-machine takes --keyfile FILE only once"
+                             KEYFILE="${word#--keyfile=}"; WORDS+=(--keyfile @KEYFILE@) ;;
+                --?*)
+                    # The first letters of that option, with or without `=FILE`: refused, not passed on for the parser to complete.
+                    case "--keyfile" in "${word%%=*}"*)
+                        misused "add-machine needs --keyfile written out in full: add-machine NAME --keyfile FILE" ;;
+                    esac
+                    WORDS+=("$word") ;;
+                *) WORDS+=("$word") ;;
+            esac
+        done
+        [ "$expect" = no ] && [ -n "$KEYFILE" ] || misused "add-machine needs a file to write the machine's keyfile to: add-machine NAME --keyfile FILE"
+        # A relative path counts from the caller's directory (the commands themselves run in /).
+        case "$KEYFILE" in /*) ;; *) KEYFILE="$PWD/$KEYFILE" ;; esac ;;
+esac
+[ "$(id -u)" = 0 ] || die "run this with sudo: sudo console-admin $command ..."
+# How is the console installed: without a container (below), or in one? The container's name was given, or it's the one
+# that deploy/console/container/setup uses (the old one is tried first). In a container the instance is /data, and
+# everything goes through `docker exec`, which runs as the container's user in the container's environment.
+if [ -z "$CONTAINER" ] && ! [ -d "$OPT/app" ]; then
+    for name in zcb-console coding-wand-console; do
+        if docker container inspect "$name" >/dev/null 2>&1; then CONTAINER="$name"; break; fi
+    done
+fi
+# Is the console installed? `install` only needs root's own copy of release.sh, which checks everything else itself.
+# It doesn't ask for the instance: the service's user can change that, and could so take away your way back from a
+# terminal. The other commands need the instance. The service's user, who runs them, looks at it. Root would follow
+# whatever link lies there.
+if [ -n "$CONTAINER" ]; then
+    INSTANCE="/data"
+    [ "$module" != release ] || die "this console runs in a container. Install a version of it with deploy/console/container/setup --commit SHA"
+    [ "$(docker container inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null)" = true ] \
+        || die "the container $CONTAINER isn't running. Look at it with docker ps -a, or start it: docker start $CONTAINER"
+    docker exec "$CONTAINER" test -f "$INSTANCE/config.json" || die "there's no console in the container $CONTAINER"
+elif [ "$module" = release ]; then
+    [ -f "$OPT/app/deploy/console/release.sh" ] || die "the console isn't installed here. deploy/console/install.sh installs it"
+else
+    [ -d "$OPT/app/console" ] && runuser -u "$SERVICE_USER" -- test -f "$INSTANCE/config.json" 2>/dev/null \
+        || die "the console isn't installed here. deploy/console/install.sh installs it"
+fi
+# The service's user runs the command, because the databases are its own. It gets an empty environment, a home that is
+# root's and empty, and a working directory it may enter. PYTHONSAFEPATH: nothing is imported from that directory.
+run() {
+    if [ -n "$CONTAINER" ]; then docker exec -i "$CONTAINER" python3 "$@"; return; fi
+    runuser -u "$SERVICE_USER" -- env -i HOME="$OPT/empty-home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+        PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$OPT/app/console" /usr/bin/python3 "$@"
+}
+
+# Your own buttons. This runs as the service's user: `install` reads a file from standard input, `show` prints the
+# installed one, and `remove` removes it. The service looks at the file's time whenever the page asks, so none of
+# these needs a restart. The service's own code decides whether a file passes: buttons.check, its size limit, and then
+# its reader, on the very file that is about to be put in place. A reason names an entry's number and a key, never a
+# value.
+BUTTONS_PY='
+import json, os, sys, tempfile
+from pathlib import Path
+from zcb_console import buttons
+from zcb_console.config import Config
+
+mode, target = sys.argv[1], Config.load(Path(sys.argv[2])).buttons_path
+
+
+def checked(raw):
+    if len(raw) > buttons.MAX_FILE_BYTES:
+        raise buttons.ButtonsError(f"it is larger than {buttons.MAX_FILE_BYTES} bytes")
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except RecursionError:
+        raise buttons.ButtonsError("it is nested too deep") from None
+    except ValueError as exc:
+        raise buttons.ButtonsError(f"it is not valid JSON in UTF-8 ({type(exc).__name__})") from None
+    return buttons.check(data)
+
+
+if mode == "install":
+    raw = sys.stdin.buffer.read(buttons.MAX_FILE_BYTES + 1)
+    try:
+        rows = checked(raw)
+    except buttons.ButtonsError as exc:
+        sys.exit(f"Not installed. Nothing was changed. The file does not pass the check: {exc}")
+    handle, name = tempfile.mkstemp(dir=target.parent, prefix=".buttons-", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "wb") as out:
+            out.write(raw)
+            out.flush()
+            os.fsync(out.fileno())
+        if buttons.CustomButtons(Path(name)).rows() != rows:
+            sys.exit("Not installed. Nothing was changed. The service would read this file differently from the check.")
+        os.replace(name, target)
+    except OSError as exc:
+        sys.exit(f"Not installed. Nothing was changed. {target} cannot be written ({type(exc).__name__}).")
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+    print(f"Installed in {target}. Buttons: {len(rows)}. The page shows them the next time it asks. You do not need to restart anything.")
+elif mode == "show":
+    try:
+        raw = target.read_bytes()
+    except FileNotFoundError:
+        print(f"You have no buttons of your own installed (there is no {target}).", file=sys.stderr)
+        sys.exit(0)
+    sys.stdout.buffer.write(raw)
+    sys.stdout.buffer.flush()
+    try:
+        checked(raw)
+    except buttons.ButtonsError as exc:
+        sys.exit(f"\nThis file does not pass the check, so the page shows none of your own buttons: {exc}")
+elif mode == "remove":
+    try:
+        target.unlink()
+    except FileNotFoundError:
+        print("There were no buttons of your own to remove.")
+    else:
+        print(f"Removed {target}. The next time the page asks, your own buttons are gone.")
+'
+
+# add-machine. The service's user makes a directory of its own in /tmp (0700; for a console in a container that's the
+# container's /tmp, which is in memory), and the service writes the keyfile there (0600, a new file). The same user
+# then reads it into a pipe, and FILE is made from what comes out.
+# Root never opens or makes anything under a path that somebody else named. If you run this through sudo, FILE is made
+# by you, with your rights. If root itself runs this, root makes FILE, and every directory from / down must be root's,
+# writable by nobody else, and not a link. They're walked by descriptors, so nobody can put something in the way
+# between the check and the writing. Either way FILE is made with O_EXCL and O_NOFOLLOW, 0600, and isn't changed after
+# that. The service's user never opens a path of yours.
+# The key goes only through the pipe. It isn't printed anywhere, and it's never an argument of a command. In what the
+# service prints, FILE stands for the file it wrote.
+KEYFILE_PY='
+import os, sys
+
+mode, path, who = sys.argv[1:4]
+place, name = os.path.split(path)
+place = place or "/"
+DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
+
+
+def directory():
+    """FILE'"'"'s directory, open. The caller'"'"'s own, by its path; root'"'"'s, walked from / by descriptors."""
+    if who == "caller":
+        try:
+            return os.open(place, DIRECTORY)
+        except (FileNotFoundError, NotADirectoryError):
+            sys.exit(f"there is no directory {place}")
+        except OSError as exc:
+            sys.exit(f"you cannot open {place} ({type(exc).__name__})")
+    walked, here = "/", os.open("/", DIRECTORY | os.O_NOFOLLOW)
+    for part in [None] + place.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            sys.exit(f"name the keyfile by a path without \"..\", not {path}")
+        if part is not None:
+            walked = os.path.join(walked, part)
+            try:
+                there = os.open(part, DIRECTORY | os.O_NOFOLLOW, dir_fd=here)
+            except FileNotFoundError:
+                sys.exit(f"there is no directory {place}")
+            except OSError as exc:
+                sys.exit(f"{walked} is a link or not a directory ({type(exc).__name__}). Name the keyfile by a "
+                         "path with only real directories in it")
+            os.close(here)
+            here = there
+        seen = os.fstat(here)
+        if seen.st_uid not in (0, os.geteuid()):
+            sys.exit(f"{walked} does not belong to root. Put the keyfile in a directory that does (it has the machine'"'"'s key in it)")
+        if seen.st_mode & 0o022:
+            sys.exit(f"other users can write in {walked} (mode {seen.st_mode & 0o7777:o}). Put the keyfile in a "
+                     "directory that only root can write to (it has the machine'"'"'s key in it)")
+    return here
+
+
+if not name or name in (".", ".."):
+    sys.exit(f"{path} is not the name of a file")
+here = directory()
+try:
+    os.stat(name, dir_fd=here, follow_symlinks=False)
+except FileNotFoundError:
+    pass
+except OSError as exc:
+    sys.exit(f"{place} cannot be read ({type(exc).__name__})")
+else:
+    sys.exit(f"{path} is there already. Name a file that does not exist yet")
+if mode == "check":
+    if who == "caller" and not os.access(place, os.W_OK | os.X_OK):
+        sys.exit(f"you cannot write in {place}")
+    sys.exit(0)
+data = sys.stdin.buffer.read()
+if not data:
+    sys.exit("the service gave nothing to write")
+try:
+    out = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=here)
+except OSError as exc:
+    sys.exit(f"{path} cannot be made ({type(exc).__name__})")
+try:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(out, view):]
+    os.fsync(out)
+except OSError as exc:
+    os.unlink(name, dir_fd=here)
+    sys.exit(f"{path} cannot be written ({type(exc).__name__})")
+finally:
+    os.close(out)
+'
+as_service_tool() {
+    if [ -n "$CONTAINER" ]; then docker exec "$CONTAINER" "$@"; return; fi
+    runuser -u "$SERVICE_USER" -- env -i PATH=/usr/bin:/bin LANG=C.UTF-8 "$@"
+}
+# Who makes FILE: the caller, or root if root is the caller. This is the system's python3, isolated (-I), with an empty
+# environment.
+CALLER_USER=""
+as_maker() {
+    if [ -n "$CALLER_USER" ]; then
+        runuser -u "$CALLER_USER" -- env -i PATH=/usr/bin:/bin LANG=C.UTF-8 /usr/bin/python3 -I -c "$KEYFILE_PY" "$1" "$KEYFILE" caller
+    else
+        env -i PATH=/usr/bin:/bin LANG=C.UTF-8 /usr/bin/python3 -I -c "$KEYFILE_PY" "$1" "$KEYFILE" root
+    fi
+}
+# However this ends, the directory in /tmp is removed, with the keyfile in it. If a machine was added but its keyfile
+# wasn't handed over, this says so and what to do.
+MADE=""; STAGE=""
+machine_done() {
+    if [ -n "$MADE" ]; then
+        as_service_tool rm -f -- "$MADE/keyfile" || true
+        as_service_tool rmdir -- "$MADE" || true
+        MADE=""
+    fi
+    case "$STAGE" in
+        adding) printf '%s\n' "This stopped while the machine was being added. See whether list-machines shows it. If it does, remove it (remove-machine NAME). Then add it again" >&2 ;;
+        added) printf '%s\n' "The machine was added, but its keyfile could not be written to $KEYFILE. Remove the machine (remove-machine NAME), then add it again" >&2 ;;
+    esac
+    STAGE=""
+}
+add_machine() {
+    local caller="${SUDO_UID:-0}" said code=0 word words=()
+    [[ "$caller" =~ ^[0-9]+$ ]] || die "SUDO_UID isn't a user's number, so it isn't clear who runs this. Run it with sudo"
+    if [ "$caller" != 0 ]; then
+        CALLER_USER="$(getent passwd "$caller" | cut -d: -f1)" || true
+        [ -n "$CALLER_USER" ] || die "there's no user with the number $caller, who ran sudo"
+    fi
+    trap machine_done EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    as_maker check || exit 1
+    # mktemp -t: in /tmp (there's no TMPDIR in the environment), under a name that nobody can guess.
+    MADE="$(as_service_tool mktemp -d -t zcb-console-machine.XXXXXXXX)" || die "the service's user could not make a directory in /tmp"
+    [ "${MADE%/*}" = /tmp ] && [[ "${MADE##*/}" =~ ^zcb-console-machine\.[A-Za-z0-9]{8}$ ]] \
+        || { MADE=""; die "the service's user didn't make a directory in /tmp"; }
+    for word in "${WORDS[@]}"; do
+        if [ "$word" = @KEYFILE@ ]; then words+=("$MADE/keyfile"); else words+=("$word"); fi
+    done
+    STAGE=adding
+    said="$(run -m zcb_console add-machine --dir "$INSTANCE" "${words[@]}")" || code=$?
+    STAGE=""
+    if [ "$code" -eq 0 ]; then
+        STAGE=added
+        as_service_tool cat -- "$MADE/keyfile" | as_maker write || exit 1
+        STAGE=""
+    fi
+    if [ -n "$said" ]; then printf '%s\n' "${said//"$MADE/keyfile"/$KEYFILE}"; fi
+    machine_done
+    return "$code"
+}
+
+if [ "$module" = buttons ] && [ "$1" != --show ] && [ "$1" != --remove ]; then
+    # The file is opened here, in the caller's directory and with root's rights. The service's user gets its bytes and
+    # never a path.
+    [ -f "$1" ] || die "there's no file $1"
+    exec 3< "$1"
+fi
+cd /
+if [ "$module" = release ]; then
+    # Root's own copy, from the installed version. It checks its arguments itself and says what it does.
+    exec /bin/bash "$OPT/app/deploy/console/release.sh" "$@"
+fi
+if [ "$module" = zcb_auth ]; then
+    run -m zcb_auth --db "$INSTANCE/auth.sqlite3" "$command" "$@"
+elif [ "$module" = buttons ]; then
+    case "$1" in
+        --show) run -c "$BUTTONS_PY" show "$INSTANCE" ;;
+        --remove) run -c "$BUTTONS_PY" remove "$INSTANCE" ;;
+        *) run -c "$BUTTONS_PY" install "$INSTANCE" <&3 ;;
+    esac
+elif [ "$command" = adopt ]; then
+    run -m zcb_console adopt --dir "$INSTANCE" --plan - "$@"
+elif [ "$command" = add-machine ]; then
+    add_machine
+else
+    run -m zcb_console "$command" --dir "$INSTANCE" "$@"
+    if [ "$command" = add-person ] && [[ " $* " =~ \ --machine[\ =] ]]; then
+        printf 'The Bot on that machine has two lines in its config.env that must match: WAND_ALLOWED_USER_IDS must have the person'"'"'s id in it, and WAND_WORKSPACE_ROOTS the directories you give with --root. In an older file, these lines may begin with ZCB_ instead of WAND_. Change the line that'"'"'s there and don'"'"'t add a second one: the Bot would ignore the old line, with everyone it names. If you change them, restart that Bot.\n'
+    elif [ "$command" = add-person ]; then
+        printf 'You do not need to change the settings of the console'"'"'s Bot: it already allows the ids %s to %s. But it refuses a directory outside its workspace roots.\n' \
+            "$PEOPLE_FIRST" "$PEOPLE_LAST"
+    fi
+fi

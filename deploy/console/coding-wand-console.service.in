@@ -1,0 +1,99 @@
+# Wand's console: the page, the messages and the login. deploy/console/install.sh fills in this file and installs it.
+# Logs go to the journal and nowhere else: journalctl -u @SERVICE_UNIT@
+[Unit]
+Description=Console (page, messages and login)
+After=network.target
+
+[Service]
+Type=simple
+User=@SERVICE_USER@
+Group=@SERVICE_USER@
+WorkingDirectory=@INSTANCE@
+# The home directory is root's, empty and read-only. The service keeps nothing outside its instance directory.
+Environment=HOME=@OPT@/empty-home
+Environment=PYTHONUNBUFFERED=1
+# The program tree is root's, so no byte code can be written there. And nothing is imported from the working
+# directory, because the service can write there.
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONSAFEPATH=1
+Environment=PYTHONPATH=@OPT@/app/console
+# Standard library only: the system's Python, no virtual environment.
+ExecStart=/usr/bin/python3 -m zcb_console serve --dir @INSTANCE@
+# The pause is fixed. systemd can make it grow with every restart, but it would then only get longer and longer.
+Restart=on-failure
+RestartSec=5
+
+# Confinement. The system is read-only, and the service can write only in its instance directory. It sees no home
+# directory (the CLIs' records and logins are there), no workspace root and nothing of another service's, and it can't gain any
+# privilege. It has one capability and can never get another: it may listen on ports below 1024. No other account of the
+# machine can take those while the service doesn't hold them (layout.sh). SocketBindDeny= and SocketBindAllow= below limit
+# it to its own ports, so it can't use the capability for anything else.
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+RestrictSUIDSGID=yes
+ProtectSystem=strict
+ReadWritePaths=@INSTANCE@
+ProtectHome=yes
+@BOT@# Hidden from the service: the Bot's workspace roots (install.sh fills them in), the Bot's own directories, and what
+@BOT@# usually belongs to other services of a machine. "-": a path that doesn't exist is skipped.
+@BOT@InaccessiblePaths=@HIDDEN@
+@BOT@InaccessiblePaths=-@ETC@ -@BOT_DIR@
+@NO_BOT@# Hidden from the service: what usually belongs to other services of a machine. "-": a path that doesn't exist is
+@NO_BOT@# skipped.
+@HIDE@# And what you gave install.sh with --hide DIR.
+@HIDE@InaccessiblePaths=@HIDE_PATHS@
+InaccessiblePaths=-/var/lib/postgresql
+InaccessiblePaths=-/etc/letsencrypt -/var/log
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectHostname=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+# There's no ctypes and no JIT here, so nothing needs memory that is both writable and executable.
+# (test_deploy_console.py checks that the service's modules don't load ctypes.)
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+# The system calls a network service needs, without the ones that change identity, ownership or limits. Any other call
+# fails with EPERM, but the process isn't killed for it.
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+UMask=0077
+@BOT@# Network: loopback and nothing else. nginx and the Bot connect to the service. It never connects to anything itself.
+@NO_BOT@# Network: loopback and nothing else. nginx connects to the service. It never connects to anything itself.
+# It may only listen on its own ports. (They're below 1024. That's what the capability above is for.)
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+SocketBindDeny=any
+SocketBindAllow=ipv4:tcp:@PHONE_PORT@
+@BOT@SocketBindAllow=ipv4:tcp:@BOT_PORT@
+@BOT@@MACHINES@# The way in for Bots elsewhere (install.sh --machines).
+@NO_BOT@# The way in for Bots elsewhere (install.sh --no-bot: there is no bot listener).
+@MACHINES@SocketBindAllow=ipv4:tcp:@REMOTE_PORT@
+# Memory. This is one Python process: 29 MB when idle (measured), a thread for each connection, and uploads and downloads
+# are streamed. There's a hard limit on memory and one on swap. When both are used up, the kernel ends the process, and
+# Restart= starts it again.
+# MemoryHigh= must not be used without the hard limit: over it, the kernel ends nothing and only slows down the whole
+# unit. Here it's 5% under the hard limit, so a process that keeps growing is slowed down for seconds before it's ended.
+# Leaving out the limit on swap would come to the same: the hard limit isn't reached while there's swap to move pages to.
+MemoryHigh=190M
+MemoryMax=200M
+MemorySwapMax=100M
+# Two listeners with 256 connections each at most, and a thread for every connection.
+@BOT@@MACHINES@# With --machines there's a third one, the way in for Bots elsewhere, with as many.
+@NO_BOT@# (This is the number for a console with three listeners, the same as in the container.)
+@MACHINES@TasksMax=960
+@NO_MACHINES@TasksMax=640
+CPUQuota=100%
+
+[Install]
+WantedBy=multi-user.target

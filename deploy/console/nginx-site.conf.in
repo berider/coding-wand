@@ -1,0 +1,302 @@
+# The nginx site of Wand's console. deploy/console/install.sh fills in this file and installs it. Only requests for this
+# host name come here. Every other name stays with the default site. That one is the default because it's loaded first,
+# so this file must be loaded after it (sites-enabled/zzz-…).
+
+# ---- Limits at the edge ------------------------------------------------------------------------------------
+# These limits slow down a flood from one place. They're sized so that somebody using the page never meets them. Beside
+# each one is what it counts, and the arithmetic. (The zones and the variables belong to the whole nginx, so their names
+# begin with the console's.) nginx answers a request over a limit with 429, and it never reaches the service.
+# deploy/console/test_deploy_console.py checks the numbers against the page's own files.
+
+# What counts as one client: an IPv4 address, or the /64 of an IPv6 address (its first 8 bytes). The login module counts
+# the same way, because one household or host has a whole /64 to send from.
+map $binary_remote_addr $zcbconsole_client {
+    "~^(?s)(?<zcbconsole_net64>.{8}).{8}$" $zcbconsole_net64;
+    default $binary_remote_addr;
+}
+
+# Requests of one client, for everything except the page's own files. A device that opens the page makes a dozen calls of
+# the API. A chat's pictures can be another hundred (a page of messages is 100 at most). If two devices behind one
+# address open the page in the same second, with the pictures, that's 124 requests. The burst of 300, which is let
+# through at once, is well above that. It fills up again at 30 a second, so in ten seconds. Nobody who uses a page sends
+# more than 30 a second for longer than that. None of this grows with the page, because its files are counted apart (see
+# the next limit).
+limit_req_zone $zcbconsole_client zone=zcbconsole_all:2m rate=30r/s;
+
+# Requests of one client for the page's own files: the page itself, its service worker, its manifest and everything under
+# /static/. They're counted apart because their number depends only on the size of the page, and the page grows. In one
+# count with everything else, every new script would mean a looser limit for the API too, or some files would be refused
+# when a person opens the page for the first time.
+# When this was sized, the page had 58 files (without the licences), and the service worker fetches 56 of them again for
+# its cache: 114 requests for a first opening. The burst is for a page with twice as many files (228 requests), opened on
+# two devices behind one address in the same second. That's 456, rounded up to 460. It fills up again at 50 a second, so
+# in under ten seconds. The service answers no cheaper requests than these (it reads a file: no database, no Bot). How
+# many of them may be in flight, for one client and for everybody, has limits of its own (below).
+limit_req_zone $zcbconsole_client zone=zcbconsole_static:2m rate=50r/s;
+
+# Requests of one client on the upload routes. A file goes up in parts of 256 KB, one after the other: 200 parts for the
+# largest file (50 MB). Parts are slowed down to 100 a second (25 MB a second) and not refused for coming too fast.
+# Without `nodelay`, a request that comes too early waits its turn, and a sender that waits for each answer has one
+# waiting at most. A request is refused only when 40 are waiting (a person can have 10 unfinished uploads at most).
+limit_req_zone $zcbconsole_client zone=zcbconsole_upload:2m rate=100r/s;
+
+# Requests of one client for the login. Each of its pages takes six requests (the page, its style sheet, three scripts,
+# the state), and every button there takes one more and the state again. A burst of 30 is five pages at once, then 2
+# requests a second.
+limit_req_zone $zcbconsole_client zone=zcbconsole_auth:2m rate=2r/s;
+
+# Setting up a device (enrolment), for everybody together. This is the only request with which a stranger can hold a
+# thread of the service, for the quarter of a second before a refusal is answered. Within the limits for one client, one
+# IPv6 /48 (65,536 clients) could send about 1,000 of them a second and hold all 256 threads. 4 a second hold one thread,
+# and the burst of 12 holds twelve. A real person needs one request. While somebody floods this limit, setting up a device
+# has to wait, and everything else goes on.
+map $request_method $zcbconsole_enrolment {
+    POST everybody;
+    default "";
+}
+limit_req_zone $zcbconsole_enrolment zone=zcbconsole_enrol:1m rate=4r/s;
+
+# Requests of one client in flight (over HTTP/2, every request counts as a connection). The page's files and everything
+# else are in one count. While the service works on a request, it uses one of its 256 connections, and one client must
+# never have all of them. How many requests a device has in flight doesn't depend on the size of the page: it has one
+# connection to this host, and a connection carries 64 requests at most (http2_max_concurrent_streams in the server
+# block; the browser holds the rest back until one is answered). That includes everything the device does: the page's
+# files, its calls of the API, its event stream (the service ends all but three of a session) and its uploads (a person
+# can have 10 going at most). 200 is enough for three devices, each with as many as its connection carries. The login's
+# pages ask for six things at once, so 20 is enough there.
+limit_conn_zone $zcbconsole_client zone=zcbconsole_conn:2m;
+limit_conn_zone $zcbconsole_client zone=zcbconsole_authconn:2m;
+
+# Requests for the page's files in flight, for everybody together, and one client's share of that. If a client reads
+# slowly, nginx keeps the answers in memory until the client has taken them. (See "Answers" in the server block for why.
+# The arithmetic is beside the locations of the page's files.)
+limit_conn_zone $server_name zone=zcbconsole_staticconn:1m;
+limit_conn_zone $zcbconsole_client zone=zcbconsole_staticown:2m;
+
+@MACHINES@# Bots elsewhere (install.sh --machines). A Bot on another machine connects out to this host as to a chat
+@MACHINES@# server. Its API requests (/api/v1/) go to the service's third listener, and so do its downloads (/user_uploads/ with
+@MACHINES@# `Authorization: Basic`, which a Bot sends and the page never does). The page's downloads go to the phone listener.
+@MACHINES@# Every request to the third listener needs a machine's key.
+@MACHINES@# The requests of one client to /api/v1/ are counted apart from the page's, so that a Bot and a phone behind one home
+@MACHINES@# address don't use up each other's. A Bot edits a turn's progress card every second or two, and several turns run at
+@MACHINES@# once. 20 a second with a burst of 200 is well above that.
+@MACHINES@limit_req_zone $zcbconsole_client zone=zcbconsole_bots:2m rate=20r/s;
+@MACHINES@upstream zcbconsole_phone { server @PHONE_HOST@:@PHONE_PORT@; }
+@MACHINES@upstream zcbconsole_remote { server @PHONE_HOST@:@REMOTE_PORT@; }
+@MACHINES@map $http_authorization $zcbconsole_uploads {
+@MACHINES@    "~*^basic " zcbconsole_remote;
+@MACHINES@    default zcbconsole_phone;
+@MACHINES@}
+@MACHINES@
+server {
+    listen @LISTEN4@ ssl http2;
+    listen @LISTEN6@ ssl http2;
+    server_name @HOST@;
+
+    ssl_certificate @CERT_DIR@/fullchain.pem;
+    ssl_certificate_key @CERT_DIR@/privkey.pem;
+    add_header Strict-Transport-Security "max-age=15768000" always;
+
+    # A connection carries at most this many requests at once. A browser holds the others back until one is answered. So
+    # the number of requests that a device has in flight doesn't grow with the page (see the limits above the server
+    # block). nginx's default is 128, and two devices with that many would use all 256 connections of the service.
+    http2_max_concurrent_streams 64;
+
+    # No access log. The service writes its own line for every request into the journal, without the query, because that
+    # can have an upload's handle or a file's name in it.
+    access_log off;
+    # The site has its own error log, and only critical errors go into it. At nginx's usual level, a request that announces
+    # a body over the limit writes a line of up to 2 KB. It's refused (413) before any limit below applies, so hundreds a
+    # second from one address would fill the machine's disk within days. This also means that nothing is written when the
+    # service can't be reached. The page's 502 and `systemctl status` tell you that. To see this site's errors, or what the
+    # limits below refuse, put `error` or `warn` here for a while.
+    error_log @NGINX_LOG@ crit;
+
+    # Answers don't name nginx's version or the distribution.
+    server_tokens off;
+
+    # For a request under another name, the connection is closed without an answer. (Such a request only gets here if this
+    # block becomes the default site, and install.sh checks that it doesn't.)
+    if ($host != "@HOST@") { return 444; }
+
+    # Bodies are small (the service takes 256 KB of JSON). Only the upload routes below take more.
+    client_max_body_size 1m;
+    # nginx reads the whole body of a request before it calls the service (nginx's default; only the upload routes below
+    # are streamed). So somebody who sends a body a byte at a time waits at nginx, which has connections to spare, and
+    # doesn't hold one of the service's 256. (Eight such senders on /auth/ would otherwise be enough to keep everybody else
+    # at 503.) Up to the size the service takes, a body is kept in memory and not written to the disk.
+    client_body_buffer_size 256k;
+
+    # The limits that are declared above the server block. If a location sets a limit of one kind (limit_req or limit_conn),
+    # it gets none of that kind from here. The three login locations, the upload routes and the page's files name their
+    # own. A refusal is a 429 ("too many"). nginx's default is 503, and the page would take that to mean that the service is
+    # down. Refusals are logged one level under nginx's usual error log, so that a flood doesn't fill the disk that way
+    # either. Set `error_log … warn` to see them.
+    limit_req zone=zcbconsole_all burst=300 nodelay;
+    limit_conn zcbconsole_conn 200;
+    limit_req_status 429;
+    limit_conn_status 429;
+    limit_req_log_level warn;
+    limit_conn_log_level warn;
+
+    # Everything that is proxied goes to the phone listener with these headers. The service reads the client's address from
+    # X-Real-IP and from nothing else. It's set here from the connection, so whatever a client sent under that name is
+    # overwritten. No location below sets a header of its own, because that would drop these.
+    proxy_http_version 1.1;
+    proxy_set_header Host @HOST@;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For "";
+    proxy_set_header Connection "";
+    # Answers. nginx reads an answer from the service into memory at once, and gives the service's connection back before
+    # the client has taken the answer. So a client that reads slowly waits at nginx, which has connections to spare, and
+    # holds none of the service's 256. If answers were handed on only as fast as the client takes them, some 260 requests
+    # for a file of the page, each read a few bytes at a time, would keep everybody else at 503.
+    # 64 buffers of 8 KB are 512 KB for an answer, and every file of the page fits into that. (The largest is 343 KB. The
+    # tests check the buffers against the page's files.) If an answer is larger (a download, a long page of messages), the
+    # rest is read as the client takes it. Those need a session. Nothing is kept: there's no cache, and no answer is
+    # written to the disk. The event stream isn't buffered (see its location).
+    proxy_buffering on;
+    proxy_buffers 64 8k;
+    proxy_max_temp_file_size 0;
+    proxy_read_timeout 120s;
+    proxy_send_timeout 120s;
+
+    # The page and its files. Anybody gets these. (The page then asks /c/me, and without a session it goes to /auth/.) There
+    # are four locations with the same four limits. The limits are written out in each, because a location that sets a
+    # limit of one kind gets none of that kind from the server block.
+    #   - Their own limit for requests (above the server block: a burst of 460, then 50 a second), so that they don't count
+    #     against the limit for everything else.
+    #   - 200 requests of one client in flight, in one count with everything else (the service has 256).
+    #   - 600 requests for the page's files in flight, for everybody together. These answers are buffered whole, and what a
+    #     slow reader has asked for stays in nginx's memory until it's taken. 600 times the largest file (343 KB) is 206 MB
+    #     at the very most. That's arithmetic, not a measurement.
+    #   - 64 of those 600 for one client. One device can't have more in flight, because its connection carries no more,
+    #     whatever the size of the page. That's 22 MB at the very most. If two devices behind one address load the page at
+    #     the very same moment, they share it. The second may then be refused a file (429) and gets it on the next try.
+    # So one or two clients can't keep everybody from the page's files by reading slowly. It takes ten, each with all of
+    # its 64. A client is an address or an IPv6 /64, and one IPv6 allocation has many of those, so this slows an attacker
+    # down and doesn't stop them. While such a flood lasts, a device that opens the page gets 429 for its files. A page
+    # that is open already, the API, the event stream and the login go on.
+    location = / {
+        limit_req zone=zcbconsole_static burst=460 nodelay;
+        limit_conn zcbconsole_conn 200;
+        limit_conn zcbconsole_staticconn 600;
+        limit_conn zcbconsole_staticown 64;
+        proxy_pass http://@PHONE_HOST@:@PHONE_PORT@;
+    }
+    location /static/ {
+        limit_req zone=zcbconsole_static burst=460 nodelay;
+        limit_conn zcbconsole_conn 200;
+        limit_conn zcbconsole_staticconn 600;
+        limit_conn zcbconsole_staticown 64;
+        proxy_pass http://@PHONE_HOST@:@PHONE_PORT@;
+    }
+    location = /sw.js {
+        limit_req zone=zcbconsole_static burst=460 nodelay;
+        limit_conn zcbconsole_conn 200;
+        limit_conn zcbconsole_staticconn 600;
+        limit_conn zcbconsole_staticown 64;
+        proxy_pass http://@PHONE_HOST@:@PHONE_PORT@;
+    }
+    location = /manifest.webmanifest {
+        limit_req zone=zcbconsole_static burst=460 nodelay;
+        limit_conn zcbconsole_conn 200;
+        limit_conn zcbconsole_staticconn 600;
+        limit_conn zcbconsole_staticown 64;
+        proxy_pass http://@PHONE_HOST@:@PHONE_PORT@;
+    }
+
+    # The login module. This is the only place where a stranger may send a body. It takes 4 KB.
+    location = /auth {
+        client_max_body_size 8k;
+        limit_req zone=zcbconsole_auth burst=30 nodelay;
+        limit_conn zcbconsole_authconn 20;
+        proxy_pass http://@PHONE_HOST@:@PHONE_PORT@;
+    }
+    location /auth/ {
+        client_max_body_size 8k;
+        limit_req zone=zcbconsole_auth burst=30 nodelay;
+        limit_conn zcbconsole_authconn 20;
+        proxy_pass http://@PHONE_HOST@:@PHONE_PORT@;
+    }
+    # Setting up a device: the login's limits, and the one for everybody together. The client's limit comes first, so a
+    # request that it refuses doesn't count for everybody.
+    location = /auth/enroll {
+        client_max_body_size 8k;
+        limit_req zone=zcbconsole_auth burst=30 nodelay;
+        limit_req zone=zcbconsole_enrol burst=12 nodelay;
+        limit_conn zcbconsole_authconn 20;
+        proxy_pass http://@PHONE_HOST@:@PHONE_PORT@;
+    }
+
+    # The page's API and the files in the chats.
+    location /c/ { proxy_pass http://@PHONE_HOST@:@PHONE_PORT@; }
+@NO_MACHINES@    location /user_uploads/ { proxy_pass http://@PHONE_HOST@:@PHONE_PORT@; }
+@MACHINES@    location /user_uploads/ { proxy_pass http://$zcbconsole_uploads; }
+
+    # Uploads, whole (PUT /c/upload) and in resumable parts (/c/upload/part). The service takes 50 MB for one file. The limit
+    # here is a little higher, so that the page gets the service's own answer. Uploads are streamed to the service as they
+    # come and aren't written to nginx's disk first. The service answers 401 here before it reads a body, so only a person
+    # who is logged in can hold a connection this way.
+    location /c/upload {
+        client_max_body_size 51m;
+        limit_req zone=zcbconsole_upload burst=40;
+        proxy_request_buffering off;
+        proxy_send_timeout 300s;
+        proxy_pass http://@PHONE_HOST@:@PHONE_PORT@;
+    }
+
+    # The event stream is one long answer. Every event goes to the page as it comes, so it isn't buffered. (The service says
+    # so itself too, with X-Accel-Buffering: no, and nginx follows that.) It isn't cut while it's quiet, because the service
+    # sends a comment line every 20 s. It needs a session, and the service ends all but three of one session.
+    location = /c/events {
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_pass http://@PHONE_HOST@:@PHONE_PORT@;
+    }
+
+@MACHINES@    # Bots elsewhere (see above the server block): the Bot's API, on the service's third listener. A long poll
+@MACHINES@    # (GET /api/v1/events) waits up to 40 s for an event, so the read timeout is longer than that, and its answer is
+@MACHINES@    # handed on as it comes. An upload is 50 MB at most and is streamed, like the page's: the service answers 401 before
+@MACHINES@    # it reads a body that comes without a machine's key. The service takes 2 MB for any other body.
+@MACHINES@    location /api/v1/ {
+@MACHINES@        client_max_body_size 3m;
+@MACHINES@        limit_req zone=zcbconsole_bots burst=200 nodelay;
+@MACHINES@        proxy_read_timeout 90s;
+@MACHINES@        proxy_pass http://@PHONE_HOST@:@REMOTE_PORT@;
+@MACHINES@    }
+@MACHINES@    location = /api/v1/events {
+@MACHINES@        limit_req zone=zcbconsole_bots burst=200 nodelay;
+@MACHINES@        proxy_buffering off;
+@MACHINES@        proxy_read_timeout 90s;
+@MACHINES@        proxy_pass http://@PHONE_HOST@:@REMOTE_PORT@;
+@MACHINES@    }
+@MACHINES@    location = /api/v1/user_uploads {
+@MACHINES@        client_max_body_size 51m;
+@MACHINES@        limit_req zone=zcbconsole_bots burst=200 nodelay;
+@MACHINES@        proxy_request_buffering off;
+@MACHINES@        proxy_read_timeout 90s;
+@MACHINES@        proxy_send_timeout 300s;
+@MACHINES@        proxy_pass http://@PHONE_HOST@:@REMOTE_PORT@;
+@MACHINES@    }
+@MACHINES@
+    # The API for the Bot on this machine (on the bot listener) can never be reached from outside. Nothing else under /api/
+    # is proxied, and neither is any path that isn't named above.
+    location /api/ { return 404; }
+    location / { return 404; }
+}
+@OWN_ACME@
+@OWN_ACME@# Port 80 for this host name, on a machine where no other server answers the certificate check (install.sh,
+@OWN_ACME@# --acme-webroot). It serves certbot's answers from the console's own directory, for the first certificate and for every
+@OWN_ACME@# renewal. Every other request is sent to https.
+@OWN_ACME@server {
+@OWN_ACME@    listen 80;
+@OWN_ACME@    listen [::]:80;
+@OWN_ACME@    server_name @HOST@;
+@OWN_ACME@    access_log off;
+@OWN_ACME@    location /.well-known/acme-challenge/ {
+@OWN_ACME@        root @ACME_ROOT@;
+@OWN_ACME@        default_type text/plain;
+@OWN_ACME@    }
+@OWN_ACME@    location / { return 301 https://@HOST@$request_uri; }
+@OWN_ACME@}

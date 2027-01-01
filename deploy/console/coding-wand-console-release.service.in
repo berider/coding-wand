@@ -1,0 +1,38 @@
+# Wand's console: install the update asked for in the page. deploy/console/install.sh fills in this file and installs it.
+# Only @RELEASE_PATH_UNIT@ starts this unit. It isn't enabled, and the installer never starts, stops or restarts it: when
+# an update comes from the page, the installer itself runs inside this unit.
+# It runs as root and isn't confined, because it's the installer. All it takes from the service is one small file, which
+# it reads as release.sh says. Everything else it uses belongs to root.
+# Logs go to the journal and nowhere else: journalctl -u @RELEASE_UNIT@
+# There's no StartLimit… setting, so systemd's own limit applies (by default five starts in ten seconds). Over it,
+# systemd no longer starts this unit, and the path unit fails too, until root runs `systemctl reset-failed`. The
+# service's user can make a request as often as they like. So release.sh stays under the limit by itself: every run that
+# a request started ends three seconds late, whatever way it ends, and a file it can't remove is moved aside.
+# If a file can neither be removed nor moved aside (because /var is full, say), the run fails with the request still in
+# place, and starts again every three seconds or so for as long as that lasts. The limit isn't reached then either. You'll
+# see the same failure again and again in the journal of this unit, and the page shows the request as waiting until it
+# expires. Free some space (or put right what the journal says), or delete the request's file as the service's user. The
+# limit can only be reached if release.sh can't run at all.
+[Unit]
+Description=Console (installing the version asked for in the page)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash @OPT@/app/deploy/console/release.sh --request
+# An installation takes a minute or two, and longer with a new virtual environment and a certificate. After this time
+# the run is ended wherever it is. The longest run takes 38 minutes and 3 seconds: a request waits up to 10 minutes for
+# the lock (LOCK_WAIT_SECONDS in release.sh), the run for the new version and the run that goes back get 11 minutes each
+# and 3 more after TERM (28 minutes), and a request ends with a pause of 3 seconds. That fits into these 40 minutes, so
+# the way back is always reached.
+TimeoutStartSec=40min
+# A stop (`systemctl stop`, or the time above) sends TERM and waits this long before KILL. The installer's exit trap may
+# be waiting for the console's Bot to stop, whose own TimeoutStopSec is 150 s, and only after that does it put back what
+# it moved aside. systemd's default of 90 s would kill it before that.
+TimeoutStopSec=4min
+# This runs whatever way the unit stopped. If the status still says "running", the run was ended from outside (by the
+# time above, or by `systemctl stop`), and the status is set to failed right away. Otherwise the service would do that
+# only an hour later. The copy of release.sh that runs is the one in place when the unit stops: the old version's, or the
+# new one's if the program was changed already.
+# "-": the unit doesn't fail if there's no copy (the run was killed between the two moves of the program) or if that
+# version doesn't know --stopped. The status then says "running" until the next run, or for an hour.
+ExecStopPost=-/bin/bash @OPT@/app/deploy/console/release.sh --stopped

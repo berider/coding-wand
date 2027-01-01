@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The console on a Mac: one per-user LaunchAgent per part (the service, the Bot), rendered twice from this
+  template by deploy/console-desktop/install-agents.sh with absolute paths (launchd expands neither ~ nor
+  $HOME) and installed as ~/Library/LaunchAgents/@LABEL@.plist. Each runs the part's supervisor,
+  `console_desktop.py run @PART@`, which starts the part and starts it again (exit 75 at once, a crash after
+  10 s). Keys as in launchd.plist(5) and as deploy/macos/coding-wand.plist, the Bot's own agent.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>@LABEL@</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>@PYTHON@</string>
+    <string>@PROGRAM@</string>
+    <string>--instance</string>
+    <string>@INSTANCE@</string>
+    <string>run</string>
+    <string>@PART@</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>@REPO@</string>
+
+  <!-- An agent does not get the login shell's environment: PATH must name where claude, codex, agy, uv and
+       git are (the installer takes them from its own PATH). The supervisor hands it on to the part. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PYTHONUNBUFFERED</key>
+    <string>1</string>
+    <key>PYTHONUTF8</key>
+    <string>1</string>
+    <key>LANG</key>
+    <string>en_US.UTF-8</string>
+    <key>PATH</key>
+    <string>@PATH@</string>
+  </dict>
+
+  <!-- The supervisor ends with 0 when it is asked to stop (`console_desktop.py stop`, SIGTERM from
+       `launchctl bootout`) or the part ended with 0: then it stays stopped. Anything else: started again. -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+    <key>Crashed</key>
+    <true/>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <!-- Seconds from SIGTERM to SIGKILL: what the supervisor waits for its part, and ten more. -->
+  <key>ExitTimeOut</key>
+  <integer>@EXIT_TIMEOUT@</integer>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <!-- Only in the logged-in GUI session: the login keychain is unlocked there (the CLIs' logins). -->
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
+
+  <!-- What the supervisor itself prints; the parts' own logs are beside it (service.log, bot.log). -->
+  <key>StandardOutPath</key>
+  <string>@LOGS@/launchd-@PART@.log</string>
+  <key>StandardErrorPath</key>
+  <string>@LOGS@/launchd-@PART@.log</string>
+</dict>
+</plist>

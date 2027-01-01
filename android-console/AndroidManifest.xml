@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Template: build.sh replaces @PACKAGE@ and @HOST@ from app.properties, and leaves out what stands between the
+     two BUILT-IN-HOST lines when the build has no address of its own. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="@PACKAGE@">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Voice messages: the page records in the WebView (MainActivity.Chrome.onPermissionRequest). The phone asks
+         the person once; MODIFY_AUDIO_SETTINGS is what the WebView needs besides RECORD_AUDIO to open the microphone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- A console on a tailnet name (MainActivity, "Tailscale"): whether the phone has a VPN up, and, from
+         Android 11 on, leave to see whether the Tailscale app is there and to open it. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <queries>
+        <package android:name="com.tailscale.ipn" />
+    </queries>
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@style/AppTheme"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:usesCleartextTraffic="false"
+        android:supportsRtl="false">
+
+        <!-- uiMode is not among the configChanges: when the phone goes from light to dark or back, the activity is
+             made anew with the other theme, which is what tells the page (res/values/styles.xml). -->
+        <activity
+            android:name="app.codingbot.console.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- A login link shared from another app as text (MainActivity.linkFrom). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
+            <!-- BUILT-IN-HOST begin -->
+            <!-- Links of the console's host, the login links among them: no autoVerify. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="@HOST@" />
+            </intent-filter>
+            <!-- BUILT-IN-HOST end -->
+        </activity>
+    </application>
+</manifest>

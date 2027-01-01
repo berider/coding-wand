@@ -1,0 +1,27 @@
+#!/usr/sbin/nft -f
+# Wand's console: who on this machine may connect to its two listeners. deploy/console/install.sh fills in this file and
+# installs it.
+@BOT@# The bot listener: only the Bot's user. Every request there needs the Bot's API key as well. This is a second lock that
+@BOT@# keeps out every other local user and service.
+# The phone listener: only nginx's workers and root. The service takes the client's address from the header that nginx
+# sets, and believes any local connection. Without this rule, every local user could connect and put any address there.
+# The login limits would then count against that address, and the audit log would name it. Root may connect because the
+# installer looks at the service as root. If the installer didn't know who nginx's workers run as, this rule isn't here.
+# These rules don't say who may listen on the ports. They're below 1024 (layout.sh), where the kernel lets only root and
+# the service's unit listen, which has the one capability for it.
+# The table is our own. Its rules match only new connections to those addresses and ports. No other traffic is looked at,
+# and no other table is read or changed.
+# The three lines below replace the table in one transaction. So there's no moment without the rules when it's loaded
+# again (install.sh does that on every run).
+# To remove it: nft delete table inet @NFT_TABLE@
+table inet @NFT_TABLE@
+delete table inet @NFT_TABLE@
+table inet @NFT_TABLE@ {
+    chain output {
+        type filter hook output priority 0; policy accept;
+@BOT@        oifname "lo" ip daddr @BOT_HOST@ tcp dport @BOT_PORT@ ct state new meta skuid != "@BOT_USER@" counter reject with tcp reset
+        oifname "lo" ip daddr @PHONE_HOST@ tcp dport @PHONE_PORT@ ct state new meta skuid != "root" meta skuid != "@NGINX_USER@" counter reject with tcp reset
+@MACHINES@        # The way in for Bots elsewhere (install.sh --machines). They come through nginx too.
+@MACHINES@        oifname "lo" ip daddr @PHONE_HOST@ tcp dport @REMOTE_PORT@ ct state new meta skuid != "root" meta skuid != "@NGINX_USER@" counter reject with tcp reset
+    }
+}

@@ -1,0 +1,9 @@
+# Your own settings, over app.properties (README.md, "Your own settings").
+app.local.properties
+build/
+out/
+*.apk
+*.idsig
+*.jks
+*.keystore
+*.pass

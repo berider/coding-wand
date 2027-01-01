@@ -1,0 +1,25 @@
+{
+  "_note": [
+    "Copy to prices.json in the config directory (next to keyfile), keep the models you use, and put in what you actually pay.",
+    "Per million tokens.",
+    "Model ids match exactly, else by the longest prefix (claude-opus-5-5[1m] uses claude-opus-5-5, gemini-4-carbon-high uses gemini-4-carbon); default prices anything else. Delete default to have an unlisted model named on the footer (\"not counting ...\") instead of guessed.",
+    "An approximate figure: no long-context surcharge is applied. GPT-6.x bills a request over 272K input tokens at 4 / 15 (Sol); Claude Haiku 5.5 a prompt over 100K at 0.50 / 2.50.",
+    "cache_write is the 5-minute write, cache_write_1h the 1-hour one (Claude). Codex and Gemini report no cache writes; theirs never applies."
+  ],
+  "currency": "$",
+  "models": {
+    "claude-fable-5-1": {"input": 10, "output": 50, "cache_read": 0.25, "cache_write": 12.5, "cache_write_1h": 20},
+    "claude-opus-5-5": {"input": 4, "output": 20, "cache_read": 0.2, "cache_write": 5, "cache_write_1h": 8},
+    "claude-opus-5": {"input": 5, "output": 25, "cache_read": 0.5, "cache_write": 6.25, "cache_write_1h": 10},
+    "claude-sonnet-5-5": {"input": 2, "output": 10, "cache_read": 0.1, "cache_write": 2.5, "cache_write_1h": 4},
+    "claude-haiku-5-5": {"input": 0.1, "output": 0.5, "cache_read": 0.01, "cache_write": 0.125, "cache_write_1h": 0.2},
+    "gpt-6-astra": {"input": 10, "output": 50, "cache_read": 1, "cache_write": 12.5},
+    "gpt-6.2-astra": {"input": 8, "output": 40, "cache_read": 0.4, "cache_write": 10},
+    "gpt-6.2-sol": {"input": 2, "output": 10, "cache_read": 0.1, "cache_write": 2.5},
+    "gpt-6.1-sol": {"input": 2, "output": 10, "cache_read": 0.1, "cache_write": 2.5},
+    "gemini-4-neon": {"input": 3, "output": 15, "cache_read": 0.15, "cache_write": 0},
+    "gemini-4-carbon": {"input": 2, "output": 10, "cache_read": 0.1, "cache_write": 0},
+    "gemini-4-hydrogen": {"input": 1.5, "output": 7.5, "cache_read": 0.075, "cache_write": 0},
+    "default": {"input": 2, "output": 10, "cache_read": 0.2, "cache_write": 2.5, "cache_write_1h": 4}
+  }
+}

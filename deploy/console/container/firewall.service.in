@@ -1,0 +1,59 @@
+# Wand's console in a container. These rules say who on this machine may connect to its two ports, and they let the
+# container's own user answer there and send nothing else. deploy/console/container/setup prints this file, and you put
+# it in place by hand (over an earlier one, too), with the instance's own ports and user number:
+#
+#   ... setup --print-firewall --nginx-user @NGINX_USER@ --uid @UID@ --phone-port @PHONE_PORT@ --remote-port @REMOTE_PORT@ \
+#       > /etc/systemd/system/@FIREWALL_UNIT@.service
+#   systemctl daemon-reload && systemctl enable @FIREWALL_UNIT@ && systemctl restart @FIREWALL_UNIT@
+#
+# To remove it: systemctl stop @FIREWALL_UNIT@ && systemctl disable @FIREWALL_UNIT@, then delete the file.
+# The rules are in a chain of their own, @CHAIN@. The only other thing they touch is the one jump to it in OUTPUT.
+# Anything that empties the filter table later (`iptables -F`, a reload of this machine's firewall) removes them too,
+# but this unit still shows as "active". systemctl restart @FIREWALL_UNIT@ puts them back, and
+# iptables -S @CHAIN@ shows whether they're there.
+# This needs iptables 1.4.20 or later (-w: wait for the lock, which Docker takes too).
+[Unit]
+Description=Console in a container (who may connect to its ports; its user only answers there)
+# Start after whatever loads a filter table of its own at boot, because that would remove these rules. This only sets
+# the order: none of these units has to be there.
+After=iptables.service ip6tables.service firewalld.service ufw.service
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Remove what a failed start may have left. "-": it isn't an error if there's nothing.
+ExecStartPre=-@IPTABLES@ -w -D OUTPUT -j @CHAIN@
+ExecStartPre=-@IPTABLES@ -w -F @CHAIN@
+ExecStartPre=-@IPTABLES@ -w -X @CHAIN@
+@IPV6@ExecStartPre=-@IP6TABLES@ -w -D OUTPUT -j @CHAIN@
+@IPV6@ExecStartPre=-@IP6TABLES@ -w -F @CHAIN@
+@IPV6@ExecStartPre=-@IP6TABLES@ -w -X @CHAIN@
+ExecStart=@IPTABLES@ -w -N @CHAIN@
+# The container's user can only send answers from its two ports to this machine (to nginx). It can't start a
+# connection, not even to this machine's own services, and if it opened another port, nobody would get an answer.
+ExecStart=@IPTABLES@ -w -A @CHAIN@ -m owner --uid-owner @UID@ -o lo -s 127.0.0.1 -p tcp -m multiport --sports @PHONE_PORT@,@REMOTE_PORT@ -m conntrack --ctstate ESTABLISHED -j RETURN
+ExecStart=@IPTABLES@ -w -A @CHAIN@ -m owner --uid-owner @UID@ -j REJECT
+# For everybody else, only new connections are looked at.
+ExecStart=@IPTABLES@ -w -A @CHAIN@ -m conntrack ! --ctstate NEW -j RETURN
+# Only root (setup checks the service that way) and nginx's workers can connect to the two ports. Without this rule,
+# every local user could connect and put any client address into the header. The login limits would then count against
+# that address, and the audit log would name it.
+ExecStart=@IPTABLES@ -w -A @CHAIN@ -o lo -d 127.0.0.1 -p tcp -m multiport --dports @PHONE_PORT@,@REMOTE_PORT@ -m owner --uid-owner 0 -j RETURN
+ExecStart=@IPTABLES@ -w -A @CHAIN@ -o lo -d 127.0.0.1 -p tcp -m multiport --dports @PHONE_PORT@,@REMOTE_PORT@ -m owner --uid-owner @NGINX_USER@ -j RETURN
+ExecStart=@IPTABLES@ -w -A @CHAIN@ -o lo -d 127.0.0.1 -p tcp -m multiport --dports @PHONE_PORT@,@REMOTE_PORT@ -j REJECT --reject-with tcp-reset
+# First in OUTPUT, or a rule before it could accept a connection that this one should refuse.
+ExecStart=@IPTABLES@ -w -I OUTPUT 1 -j @CHAIN@
+@IPV6@# The service doesn't listen on IPv6, so its user sends nothing there at all.
+@IPV6@ExecStart=@IP6TABLES@ -w -N @CHAIN@
+@IPV6@ExecStart=@IP6TABLES@ -w -A @CHAIN@ -m owner --uid-owner @UID@ -j REJECT
+@IPV6@ExecStart=@IP6TABLES@ -w -I OUTPUT 1 -j @CHAIN@
+ExecStop=-@IPTABLES@ -w -D OUTPUT -j @CHAIN@
+ExecStop=-@IPTABLES@ -w -F @CHAIN@
+ExecStop=-@IPTABLES@ -w -X @CHAIN@
+@IPV6@ExecStop=-@IP6TABLES@ -w -D OUTPUT -j @CHAIN@
+@IPV6@ExecStop=-@IP6TABLES@ -w -F @CHAIN@
+@IPV6@ExecStop=-@IP6TABLES@ -w -X @CHAIN@
+
+[Install]
+WantedBy=multi-user.target

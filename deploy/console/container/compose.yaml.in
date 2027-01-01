@@ -1,0 +1,40 @@
+# The container of Wand's console. deploy/console/container/setup writes this file, and its next run overwrites any
+# change you make here. There's no secret in it: those are in the data directory.
+name: @NAME@
+services:
+  console:
+    image: @IMAGE@
+    # The image is built on this machine. It's never asked for at a registry, where the name could be somebody else's.
+    pull_policy: never
+    container_name: @NAME@
+    user: "@UID@:@UID@"
+    # The host's network. The host's nginx proxies to 127.0.0.1, and the service listens on loopback addresses only. It
+    # takes a client's address from nginx's header only if the connection comes from loopback, and the login's rate
+    # limits count by that address.
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
+    volumes:
+      - type: bind
+        source: @DATA@
+        target: /data
+        bind:
+          create_host_path: false
+    environment:
+      TZ: "@TZ@"
+    # The same numbers as in the unit (MemoryMax=, MemorySwapMax=, TasksMax=): 200 MB of memory, 100 MB of swap
+    # (memswap_limit is the sum of the two), and a thread for each connection of the listeners.
+    mem_limit: 200m
+    memswap_limit: 300m
+    pids_limit: 960
+    # One core at most (CPUQuota=100% in the unit). This is one Python process that faces the internet. Whatever is sent
+    # to it, the other services of the machine keep the rest.
+    cpus: 1.0
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -1,0 +1,17 @@
+@BOT@# Wand's console: load the firewall rules at boot. They let only the Bot's user connect to the bot listener, and only
+@BOT@# nginx's user and root to the phone listener. deploy/console/install.sh fills in this file and installs it.
+@NO_BOT@# Wand's console: load the firewall rules at boot. They let only nginx's user and root connect to the service's two
+@NO_BOT@# listeners. deploy/console/install.sh fills in this file and installs it.
+[Unit]
+Description=Console (who may connect to its two listeners)
+@BOT@Before=@SERVICE_UNIT@ @BOT_UNIT@
+@NO_BOT@Before=@SERVICE_UNIT@
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f @OPT@/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet @NFT_TABLE@
+
+[Install]
+WantedBy=multi-user.target

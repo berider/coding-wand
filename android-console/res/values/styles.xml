@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Light and dark follow the phone. values-night/styles.xml has the dark BaseTheme and values-night/colors.xml the
+     dark colours; AppTheme is written once, here. The parents carry android:isLightTheme (true, false), and with
+     targetSdk 33 or more that attribute is what the WebView tells the page as prefers-color-scheme.
+     The attributes that came later than Android 8.0 (27, 35) are passed over by a phone that does not know them. -->
+<resources>
+    <style name="BaseTheme" parent="android:Theme.Material.Light.NoActionBar" />
+    <bool name="light_theme">true</bool>
+
+    <style name="AppTheme" parent="BaseTheme">
+        <item name="android:colorPrimary">@color/background</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:statusBarColor">@color/background</item>
+        <item name="android:navigationBarColor">@color/navigation_bar</item>
+        <item name="android:windowLightStatusBar">@bool/light_theme</item>
+        <item name="android:windowLightNavigationBar">@bool/light_theme</item>
+        <!-- Android 15 forces edge-to-edge on apps targeting 35 (bar colours ignored, adjustResize no longer
+             shrinks the window). Opted out, so that both keep working without hand-written inset handling. -->
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

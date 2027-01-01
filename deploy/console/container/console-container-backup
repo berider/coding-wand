@@ -1,0 +1,138 @@
+#!/bin/bash
+# Copies everything that a console in a container keeps, on the same machine. Made for cron, once a night. Run it as
+# root.
+#
+#   console-container-backup [--name NAME] [--to DIR]
+#
+#   --name NAME   the container (default coding-wand-console). It may be running or stopped
+#   --to DIR      where the copies go (default /var/lib/NAME-copies). The copies need a directory of their own that
+#                 belongs to root and is closed to everybody else, because they have the logins' TOTP secrets in them.
+#                 It's made if it isn't there. If DIR is there and isn't such a directory, it's refused and not
+#                 changed. Each copy is a directory named by its time and laid out like the data directory. The
+#                 newest seven are kept
+#
+# The databases are in use and in WAL mode, so a plain copy of their files would be out of date or broken. Each one
+# goes through SQLite's own backup instead, in a throwaway container of the console's own image (the Python on this
+# machine may be too old, or missing), as the container's user and without a network. The uploads are copied after
+# that. A file that arrives in between is then one too many, but no message ever lacks its file. An upload never
+# changes once it's there, so the copies share the files they have in common (hard links).
+# If it works, it prints one line. If not, it ends with an error, and the older copies stay as they were.
+set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
+umask 077
+KEEP=7
+die() { printf 'console-container-backup: %s\n' "$*" >&2; exit 1; }
+
+NAME=""; TO=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --name|--to)
+            [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"
+            if [ "$1" = --name ]; then NAME="$2"; else TO="$2"; fi
+            shift 2 ;;
+        -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
+        *) die "unknown argument: $1 (--help lists what it takes)" ;;
+    esac
+done
+# The name that setup uses, or the old one if this console is from before the rename.
+if [ -z "$NAME" ]; then
+    NAME="coding-wand-console"
+    if docker container inspect zcb-console >/dev/null 2>&1; then NAME="zcb-console"; fi
+fi
+[[ "$NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "--name needs a container's name, not $NAME"
+[ -n "$TO" ] || TO="/var/lib/$NAME-copies"
+[[ "$TO" =~ ^/[A-Za-z0-9._/+-]+$ ]] || die "--to needs an absolute path made of letters, digits and ._/+- only, not $TO"
+[ "$(id -u)" = 0 ] || die "run this as root"
+IMAGE="$(docker container inspect -f '{{.Image}}' "$NAME" 2>/dev/null)" || die "there's no container called $NAME"
+DATA="$(docker container inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}' "$NAME")"
+[ -n "$DATA" ] && [ -f "$DATA/config.json" ] || die "there's no console in the container $NAME"
+OWNER="$(stat -c %u "$DATA")"
+
+# DATA COPY: runs in the throwaway container.
+COPY_PY='
+import os, shutil, sqlite3, stat, sys
+
+data, copy = sys.argv[1:3]
+os.umask(0o077)
+for name in ("console.sqlite3", "auth.sqlite3"):
+    if name == "auth.sqlite3" and not os.path.exists(f"{data}/{name}"):
+        continue   # made with the first login
+    source = sqlite3.connect(f"file:{data}/{name}?mode=rw", uri=True, timeout=60)
+    target = sqlite3.connect(f"{copy}/{name}")
+    source.backup(target)
+    source.close()
+    if name == "console.sqlite3":
+        # This makes the copy ready to be put back. A Bot remembers the highest message number it has seen and
+        # passes over a new message whose number is not above that. After a restore, the next message would get a
+        # number that was used before. With this line it gets one far above all of them.
+        (last,) = target.execute("SELECT max(seq) FROM sqlite_sequence WHERE name = ?", ("messages",)).fetchone()
+        target.execute("DELETE FROM sqlite_sequence WHERE name = ?", ("messages",))
+        target.execute("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", ("messages", (last or 0) + 1_000_000))
+        target.commit()
+    target.execute("PRAGMA journal_mode=DELETE")
+    result = target.execute("PRAGMA integrity_check").fetchall()
+    target.close()
+    if result != [("ok",)]:
+        sys.exit(f"the copy of {name} does not pass the integrity check")
+for name in ("config.json", "buttons.json"):
+    if os.path.exists(f"{data}/{name}"):
+        shutil.copy2(f"{data}/{name}", f"{copy}/{name}")
+
+# The uploads. `copy` starts with the ones of the previous copy (hard links). New ones are added, and the ones that
+# are gone from the console are removed.
+there = set()
+for here, directories, files in os.walk(f"{data}/uploads"):
+    inside = os.path.relpath(here, data)
+    if inside == "uploads" and ".tmp" in directories:
+        directories.remove(".tmp")   # what is still being received
+    os.makedirs(f"{copy}/{inside}", exist_ok=True)
+    there.add(inside)
+    for name in files:
+        try:
+            info = os.lstat(f"{here}/{name}")
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            target = f"{copy}/{inside}/{name}"
+            if os.path.exists(target) and os.stat(target).st_size != info.st_size:
+                os.unlink(target)   # never write into it: an older copy has this very file
+            if not os.path.exists(target):
+                shutil.copy2(f"{here}/{name}", target)
+        except FileNotFoundError:
+            continue   # deleted meanwhile, in the page
+        there.add(f"{inside}/{name}")
+for here, directories, files in os.walk(f"{copy}/uploads", topdown=False):
+    inside = os.path.relpath(here, copy)
+    for name in files:
+        if f"{inside}/{name}" not in there:
+            os.unlink(f"{here}/{name}")
+    if inside not in there:
+        os.rmdir(here)
+'
+
+# If the directory is there already, this doesn't close it to other users: other jobs may be writing into it. A
+# directory that these copies used before has a .lock in it.
+if [ -e "$TO" ] || [ -L "$TO" ]; then
+    SEEN="$(stat -c '%u %a' "$TO")"
+    [ -d "$TO" ] && [ ! -L "$TO" ] && [ "${SEEN%% *}" = 0 ] && { [ "$SEEN" = "0 700" ] || [ -f "$TO/.lock" ]; } \
+        || die "$TO is there already, but it isn't a directory that belongs to root and is closed to everybody else (0700). Give the copies a directory of their own: --to DIR. Nothing was changed"
+    chmod 700 "$TO"
+else
+    install -d -m 700 "$TO"
+fi
+exec 9> "$TO/.lock"
+flock -n 9 || die "another run is at work"
+MAKING="$TO/.making"
+rm -rf -- "$MAKING"   # of a run that was cut off
+trap 'rm -rf -- "$MAKING"' EXIT
+copies() { (cd "$TO" && ls -1d [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9] 2>/dev/null || true); }   # oldest first
+LAST="$(copies | tail -n 1)"
+install -d -o "$OWNER" -g "$OWNER" -m 700 "$MAKING"
+if [ -n "$LAST" ] && [ -d "$TO/$LAST/uploads" ]; then cp -al "$TO/$LAST/uploads" "$MAKING/uploads"; fi
+docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+    --memory 200m --pids-limit 64 --log-driver none --user "$OWNER:$OWNER" \
+    --mount "type=bind,source=$DATA,target=/data" --mount "type=bind,source=$MAKING,target=/copy" \
+    "$IMAGE" python3 -c "$COPY_PY" /data /copy || die "no copy was made (see the message above). The older copies are as they were"
+NEW="$(date +%Y-%m-%d_%H%M%S)"
+mv -T "$MAKING" "$TO/$NEW"
+copies | head -n "-$KEEP" | while read -r old; do rm -rf -- "${TO:?}/$old"; done
+printf 'copied to %s; %s kept\n' "$TO/$NEW" "$(copies | wc -l)"

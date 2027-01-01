@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="address_message">填你的控制台地址，或者粘贴给你的登录链接</string>
+    <string name="sign_in_message">登录：粘贴 %1$s 的登录链接。怎么拿到：在一台已登录的设备上打开「设备与登录」，点「添加新设备」，复制链接。链接 10 分钟内有效，只能用一次。</string>
+    <string name="open">打开</string>
+    <string name="skip">跳过</string>
+    <string name="change_address">更换地址</string>
+    <string name="not_an_address">这不是 https://主机名/ 这样的地址</string>
+    <string name="not_this_console">里面没有你的控制台的链接</string>
+    <string name="offline_message">连不上，请检查网络</string>
+    <string name="needs_tailscale">连不上。这个地址要通过 Tailscale 访问：请先安装并登录 Tailscale</string>
+    <string name="tailscale_connecting">正在通过 Tailscale 连接…</string>
+    <string name="open_tailscale">打开 Tailscale</string>
+    <string name="retry">重试</string>
+    <string name="ok">知道了</string>
+    <string name="old_webview">系统的 WebView 版本较旧，公式可能显示不正常，请在应用商店更新 Android System WebView 或系统浏览器内核</string>
+    <string name="choose_title">添加图片或文件</string>
+    <string name="take_photo">拍照</string>
+    <string name="pick_file">选文件/图片</string>
+    <string name="camera_failed">没能打开相机，请先用相机拍好，再从「选文件/图片」里选</string>
+    <string name="photo_saved_not_sent">照片已存到相册 Pictures/%1$s，请再点附件，从「选文件/图片」里选它</string>
+    <string name="no_app">手机上没有能处理这个操作的应用</string>
+    <string name="download_started">开始下载，完成后在通知栏和「下载」里查看</string>
+    <string name="download_failed">下载没能开始</string>
+    <string name="download_refused">只能下载本站的文件</string>
+</resources>

@@ -1,0 +1,457 @@
+#!/bin/bash
+# Wand's console alone, in a container: no Bot and no CLI on this machine. Every Bot joins from another one.
+# README.md beside this file says what it needs, which commands to run in which order, and what it doesn't do.
+#
+# Run it from a copy of the tree that belongs to root (README.md, "Install"):
+#   sudo bash deploy/console/container/setup --host NAME --commit SHA     build the image, set up, start and check
+#   sudo bash deploy/console/container/setup --commit SHA                 change to another version. (The host name
+#                                                                         and the ports are the instance's own by
+#                                                                         then.) To go back, name an earlier SHA
+#   ... --check                    change nothing: say what a run with these words would do
+#        bash deploy/console/container/setup --print-nginx --host NAME [--cert FILE --key FILE] [--error-log FILE]
+#                                                       [--no-http2]
+#        bash deploy/console/container/setup --print-firewall --nginx-user USER [--uid N] [--phone-port N --remote-port N]
+#                                  print the nginx site for the host, or the unit with its iptables rules. You put
+#                                  both in place by hand. Neither one looks at an instance: the ports and the user's
+#                                  number are the ones you give, or the defaults. (A run of setup prints the command
+#                                  with your own)
+#
+#   --host NAME          the console's host name (console.example.org). The page is then https://NAME. Needed until
+#                        the instance is made
+#   --commit SHA         the version, by the 40 digits of its commit. The image is called coding-wand-console:SHA. If
+#                        it's there already, it isn't built again
+#   --source DIR         where to take the version from (default: the tree this script is in). In a git checkout,
+#                        exactly that commit is taken. An exported tree without .git is taken as it is, and nothing
+#                        can check that it's really that commit
+#   --language en|zh     the language of the page, the login and the service's texts, set when the instance is made
+#                        (default: en). To change it later: "language" in DIR/data/config.json, then docker restart NAME
+#   --phone-port N       the page's port on 127.0.0.1 (default 18490)
+#   --remote-port N      the port on 127.0.0.1 for Bots on other machines (default 18492)
+#   --name NAME          the container's name (default coding-wand-console). Another name makes another console beside
+#                        it (a trial, say)
+#   --dir DIR            what the console keeps on this machine (default /var/lib/NAME): compose.yaml, which is
+#                        root's, and data/, which belongs to the container's user
+#   --uid N              the number of the container's user (default 61000; later the owner of DIR/data). No
+#                        user of this machine may have it
+#   --base IMAGE         the Python image to build on (default python:3.12-slim). A mirror may have another name for
+#                        it
+#   --timezone ZONE      the time zone for the times that the commands print (default: this machine's, if
+#                        /etc/localtime is a link, else UTC)
+#   --rebuild            build that version's image again, on the newest base image (security updates)
+#   --cert, --key FILE   the certificate and its key (default /etc/letsencrypt/live/NAME/fullchain.pem, privkey.pem)
+#   --error-log FILE     nginx's error log for the site (default /var/log/nginx/coding-wand-console.error.log)
+#   --no-http2           print the site without HTTP/2 (the note at its top says when)
+#   --nginx-user USER    the user nginx's workers run as (nginx, www-data, ...)
+#
+# --name, --dir and --base are not recorded, so give them again every time. The script says what it does before it
+# does it. A second run changes only what differs. It prints no key and no secret.
+set -euo pipefail
+# Root's own PATH, whatever the caller's was.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
+# This is written for old systems too: bash 4.2, git 1.8.3, no Python on the host.
+
+HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SBIN="/usr/local/sbin"                 # where the commands go
+OPT_DIR="/opt"; VAR_DIR="/var/lib"
+# The name of the container, of its image and of its firewall unit, and the chain of that unit's rules. A console from
+# before the rename keeps its old names. It's found by its compose.yaml, or by its container if --dir put that file
+# somewhere else.
+DEFAULT_NAME="coding-wand-console"; CHAIN="CODING_WAND_CONSOLE"
+if [ -e "$VAR_DIR/zcb-console/compose.yaml" ] || docker container inspect zcb-console >/dev/null 2>&1; then
+    DEFAULT_NAME="zcb-console"; CHAIN="ZCB_CONSOLE"
+fi
+FIREWALL_UNIT="$DEFAULT_NAME-firewall"
+say()    { printf '%s\n' "$*"; }
+die()    { printf 'Stopped: %s\n' "$*" >&2; exit 1; }
+usage()  { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
+misused() { printf 'setup: %s (--help lists the words)\n' "$1" >&2; exit 2; }
+# Every step goes through this: it's said and then done, or, with --check, only said.
+doing()  { if [ "$CHECK" = yes ]; then say "would: $*"; return 1; fi; say "$*"; }
+
+# ---- The words ------------------------------------------------------------------------------------------------
+MODE=setup; CHECK=no; REBUILD=no; HTTP2=yes
+HOST=""; COMMIT=""; SOURCE=""; LANGUAGE=""; PHONE_PORT=""; REMOTE_PORT=""; NAME="$DEFAULT_NAME"; DIR=""; APP_UID=""
+BASE="python:3.12-slim"; ZONE=""; CERT=""; KEY=""; ERROR_LOG="/var/log/nginx/$DEFAULT_NAME.error.log"; NGINX_USER=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --host|--commit|--source|--language|--phone-port|--remote-port|--name|--dir|--uid|--base|--timezone|--cert|--key|--error-log|--nginx-user)
+            [ $# -ge 2 ] && [ -n "$2" ] || misused "$1 needs a value"
+            case "$1" in
+                --host) HOST="$2" ;;             --commit) COMMIT="$2" ;;
+                --source) SOURCE="$2" ;;         --language) LANGUAGE="$2" ;;
+                --phone-port) PHONE_PORT="$2" ;; --remote-port) REMOTE_PORT="$2" ;;
+                --name) NAME="$2" ;;             --dir) DIR="$2" ;;
+                --uid) APP_UID="$2" ;;           --base) BASE="$2" ;;
+                --timezone) ZONE="$2" ;;         --cert) CERT="$2" ;;
+                --key) KEY="$2" ;;               --error-log) ERROR_LOG="$2" ;;
+                --nginx-user) NGINX_USER="$2" ;;
+            esac
+            shift 2 ;;
+        --check) CHECK=yes; shift ;;
+        --rebuild) REBUILD=yes; shift ;;
+        --no-http2) HTTP2=no; shift ;;
+        --print-nginx) MODE=nginx; shift ;;
+        --print-firewall) MODE=firewall; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) misused "unknown argument: $1" ;;
+    esac
+done
+# Every value goes into a file or a command line. Each is checked for its form here, so that none can be read there
+# as more than a value.
+plain_path() { [[ "$2" =~ ^/[A-Za-z0-9._/+-]*[A-Za-z0-9_+-]$ ]] && ! [[ "$2" =~ (^|/)\.\.?(/|$) ]] || misused "$1 needs an absolute path made of letters, digits and ._/+- only, without '.' or '..' in it, not $2"; }
+port_number() { [[ "$2" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$2" -ge 1024 ] && [ "$2" -le 65535 ] || misused "$1 needs a port from 1024 to 65535, not $2"; }
+if [ -n "$HOST" ]; then
+    [[ "$HOST" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$ ]] && [ "${#HOST}" -le 253 ] \
+        || misused "--host needs a host name in lower case, like console.example.org, not $HOST"
+fi
+[[ "$NAME" =~ ^[a-z0-9][a-z0-9_-]{0,40}$ ]] || misused "--name needs lower-case letters, digits, _ and - only, not $NAME"
+[ -z "$PHONE_PORT" ] || port_number --phone-port "$PHONE_PORT"
+[ -z "$REMOTE_PORT" ] || port_number --remote-port "$REMOTE_PORT"
+[ "${PHONE_PORT:-18490}" != "${REMOTE_PORT:-18492}" ] || misused "--phone-port and --remote-port must be two different ports"
+if [ -n "$APP_UID" ]; then
+    [[ "$APP_UID" =~ ^[1-9][0-9]{0,8}$ ]] || misused "--uid needs the number of a user, and not root's: $APP_UID"
+fi
+[ -n "$DIR" ] || DIR="$VAR_DIR/$NAME"
+plain_path --dir "$DIR"
+DATA="$DIR/data"
+
+# ---- What is only printed ----------------------------------------------------------------------------------------
+if [ "$MODE" = nginx ]; then
+    [ -n "$HOST" ] || misused "--print-nginx needs --host NAME"
+    [ -n "$CERT" ] || CERT="/etc/letsencrypt/live/$HOST/fullchain.pem"
+    [ -n "$KEY" ] || KEY="/etc/letsencrypt/live/$HOST/privkey.pem"
+    plain_path --cert "$CERT"; plain_path --key "$KEY"; plain_path --error-log "$ERROR_LOG"
+    cat <<'NOTES'
+# Printed by deploy/console/container/setup --print-nginx. Put it in place by hand, in a directory whose files nginx's
+# `http` block includes, and make sure it's loaded after the site that is the default for port 443. Then run nginx -t
+# and reload nginx.
+#
+# What this nginx needs (`nginx -V` shows its version and how it was built):
+#   - The modules for TLS and HTTP/2 (--with-http_ssl_module, --with-http_v2_module), PCRE, and the usual modules map,
+#     limit_req, limit_conn, proxy and upstream (a build can leave them out: --without-http_...).
+#   - Version 1.9.5 or later. The newest things used are `listen ... http2` and http2_max_concurrent_streams (1.9.5),
+#     proxy_request_buffering (1.7.11), add_header ... always (1.7.5), limit_req_status and limit_conn_status (1.3.15).
+#     From 1.25.1 on, `listen ... http2` is the old form of `http2 on;`. nginx warns about it but accepts it.
+# HTTP/2: before 1.25.1, `listen ... http2` counts for every site on the same address and port. If this nginx has other
+# sites on port 443, and `nginx -T | grep -c 'listen.*http2'` says 0, this file would switch HTTP/2 on for all of them.
+# Print it with --no-http2 then. The page works without HTTP/2. (What the comments below say about HTTP/2 then doesn't
+# apply, and nginx doesn't need the module.)
+# On a machine without IPv6, take the line `listen [::]:443` out. When the comments below name install.sh, they mean the
+# installation without a container, which puts this same site in place itself.
+
+NOTES
+    # The lines for Bots elsewhere go in. The lines for a site without them stay out, and so does the port-80 server
+    # for certificates (deploy/console/nginx-site.conf.in; install.sh fills it in the same way).
+    if [ "$HTTP2" = yes ]; then PROTOCOL=""; else PROTOCOL='s/^\(    listen .* ssl\) http2;$/\1;/; /^    http2_max_concurrent_streams /d'; fi
+    sed -e "$PROTOCOL" -e '/^@OWN_ACME@/d' -e '/^@NO_MACHINES@/d' -e 's/^@MACHINES@//' \
+        -e "s|@CERT_DIR@/fullchain\.pem|$CERT|g" -e "s|@CERT_DIR@/privkey\.pem|$KEY|g" \
+        -e "s|@NGINX_LOG@|$ERROR_LOG|g" \
+        -e "s|@HOST@|$HOST|g" -e 's|@LISTEN4@|443|g' -e 's|@LISTEN6@|[::]:443|g' -e 's|@PHONE_HOST@|127.0.0.1|g' \
+        -e "s|@PHONE_PORT@|${PHONE_PORT:-18490}|g" -e "s|@REMOTE_PORT@|${REMOTE_PORT:-18492}|g" \
+        "$HERE/../nginx-site.conf.in"
+    exit 0
+fi
+if [ "$MODE" = firewall ]; then
+    [ -n "$NGINX_USER" ] || misused "--print-firewall needs --nginx-user USER (ps -o user= -C nginx names it)"
+    [[ "$NGINX_USER" =~ ^([a-z_][a-z0-9_-]{0,31}|[0-9]{1,9})$ ]] || misused "--nginx-user needs a user's name or number, not $NGINX_USER"
+    if [ -z "$APP_UID" ]; then APP_UID="$(stat -c %u "$DATA" 2>/dev/null || echo 61000)"; fi
+    IPTABLES="$(command -v iptables || echo /usr/sbin/iptables)"
+    IP6TABLES="$(command -v ip6tables || echo /usr/sbin/ip6tables)"
+    # If this machine's kernel has no IPv6, ip6tables would fail, and the unit with it.
+    if [ -e /proc/net/if_inet6 ]; then IPV6='s/^@IPV6@//'; else IPV6='/^@IPV6@/d'; fi
+    sed -e "$IPV6" -e "s|@CHAIN@|$CHAIN|g" -e "s|@FIREWALL_UNIT@|$FIREWALL_UNIT|g" -e "s|@IPTABLES@|$IPTABLES|g" -e "s|@IP6TABLES@|$IP6TABLES|g" -e "s|@UID@|$APP_UID|g" \
+        -e "s|@NGINX_USER@|$NGINX_USER|g" -e "s|@PHONE_PORT@|${PHONE_PORT:-18490}|g" \
+        -e "s|@REMOTE_PORT@|${REMOTE_PORT:-18492}|g" "$HERE/firewall.service.in"
+    exit 0
+fi
+
+# ---- What can be known before anything is changed -----------------------------------------------------------------
+[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || misused "say which version to set up, by the 40 digits of its commit: --commit SHA (git rev-parse HEAD shows it)"
+[ -z "$LANGUAGE" ] || [ "$LANGUAGE" = en ] || [ "$LANGUAGE" = zh ] || misused "--language takes en or zh"
+[[ "$BASE" =~ ^[A-Za-z0-9][A-Za-z0-9._/:@-]*$ ]] || misused "--base needs the name of an image, not $BASE"
+[ -n "$SOURCE" ] || SOURCE="$(cd -P "$HERE/../../.." && pwd)"
+[[ "$SOURCE" = /* ]] && [ -d "$SOURCE" ] || misused "--source needs the whole path of a directory, not $SOURCE"
+if [ -z "$ZONE" ]; then
+    ZONE="$(readlink -f /etc/localtime 2>/dev/null || true)"
+    case "$ZONE" in */zoneinfo/*) ZONE="${ZONE#*/zoneinfo/}" ;; *) ZONE=UTC ;; esac
+fi
+[[ "$ZONE" =~ ^[A-Za-z0-9_+/-]+$ ]] || misused "--timezone needs a time zone like Europe/Paris, not $ZONE"
+[ "$(id -u)" = 0 ] || die "run this as root: sudo bash $0 ... Nothing was changed."
+# Root runs, builds and installs what is in this tree (a nightly job of root's too), so nobody else may be able to
+# change it. A checkout usually belongs to somebody. README.md says how to make root's own copy.
+only_roots() { [[ "$1" =~ ^0\ [0-7]+$ ]] && [ $((0${1#* } & 022)) = 0 ]; }   # only_roots "UID MODE"
+for path in "$HERE" "$HERE/.." "$HERE/setup" "$HERE/Dockerfile" "$HERE/compose.yaml.in" "$HERE/firewall.service.in" \
+        "$HERE/console-container-backup" "$HERE/../console-admin" "$HERE/../nginx-site.conf.in"; do
+    only_roots "$(stat -c '%u %a' "$path" 2>/dev/null || true)" \
+        || die "$path isn't there, doesn't belong to root, or can be written by somebody else too. Root would run what is in this tree, so make a copy that belongs to root (README.md, \"Install\"). Nothing was changed."
+done
+for tool in docker curl ss tar awk sed cmp install stat getent runuser; do
+    command -v "$tool" >/dev/null || die "$tool isn't installed here. Install it first. Nothing was changed."
+done
+docker version >/dev/null 2>&1 || die "Docker doesn't answer (docker version shows why). Nothing was changed."
+docker compose version >/dev/null 2>&1 || die "Docker has no compose here (docker compose version shows why). Install compose v2 first. Nothing was changed."
+# An installation without a container (deploy/console/layout.sh), under its new name or its old one.
+for path in "$OPT_DIR/coding-wand-console" "$OPT_DIR/zcb-console"; do
+    if [ "$NAME" = "$DEFAULT_NAME" ] && [ -e "$path/app" ]; then
+        die "the console is installed here already, without a container ($path; deploy/console/install.sh). To set up another one in a container beside it, give it a --name and ports of its own. Nothing was changed."
+    fi
+done
+IMAGE="$DEFAULT_NAME:$COMMIT"
+seen() { docker container inspect -f "$1" "$NAME" 2>/dev/null || true; }   # seen FORMAT: from the container; nothing if there is none
+pid_now() { local pid; pid="$(seen '{{.State.Pid}}')"; [ "$pid" = 0 ] || printf '%s' "$pid"; }
+BEFORE="$(seen '{{.Config.Image}}')"          # the image it runs now: the version before this one
+if [ -n "$BEFORE" ]; then
+    MOUNTED="$(seen '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}')"
+    [ -n "$MOUNTED" ] || die "there's a container called $NAME already, and it isn't a console. Choose another --name. Nothing was changed."
+    [ "$MOUNTED" = "$DATA" ] || die "the container $NAME keeps its data in $MOUNTED, not in $DATA. Give the same --dir as before. Nothing was changed."
+fi
+# DIR has compose.yaml in it, which root starts, so only root may write there.
+if [ -e "$DIR" ] || [ -L "$DIR" ]; then
+    [ -d "$DIR" ] && [ ! -L "$DIR" ] || die "$DIR isn't a directory. Nothing was changed."
+    only_roots "$(stat -c '%u %a' "$DIR")" \
+        || die "$DIR must belong to root, and nobody else may write in it. Nothing was changed."
+fi
+if [ -e "$DATA" ] || [ -L "$DATA" ]; then
+    [ -d "$DATA" ] && [ ! -L "$DATA" ] || die "$DATA isn't a directory. Nothing was changed."
+    OWNER="$(stat -c %u "$DATA")"
+    [ "$OWNER" != 0 ] || die "$DATA belongs to root, but it must belong to the container's user. Nothing was changed."
+    [ -z "$APP_UID" ] || [ "$APP_UID" = "$OWNER" ] || die "$DATA belongs to the user $OWNER, not $APP_UID (--uid). Nothing was changed."
+    APP_UID="$OWNER"
+else
+    [ -n "$APP_UID" ] || APP_UID=61000
+    if getent passwd "$APP_UID" >/dev/null; then
+        die "a user of this machine has the number $APP_UID and could read the console's data. Give another number with --uid. Nothing was changed."
+    fi
+fi
+if [ -e "$DATA/config.json" ]; then MADE=yes; else MADE=no; fi
+[ "$MADE" = yes ] || [ -n "$HOST" ] || misused "there's no instance yet, so say which host name it gets: --host NAME"
+
+WORK="$(mktemp -d)"
+trap 'rm -rf -- "$WORK"' EXIT
+
+# ---- 1. The image ------------------------------------------------------------------------------------------------
+# git runs as the checkout's owner, because a repository's own settings can name programs for git to run. This changes
+# the directory in a subshell, because git has -C only since 1.8.5.
+as_owner() {
+    local owner home
+    owner="$(stat -c %U "$SOURCE")"
+    home="$(getent passwd "$owner" | cut -d: -f6)" || true
+    [ -n "$home" ] || die "$SOURCE doesn't belong to a user of this machine. Give it to one: chown -R USER $SOURCE"
+    (cd "$SOURCE" && runuser -u "$owner" -- env -i HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C "$@")
+}
+context() {   # fill $WORK/context: the program at the commit, its name, the Dockerfile
+    local into="$WORK/context"
+    mkdir "$into"
+    if [ -e "$SOURCE/.git" ]; then
+        as_owner git archive "$COMMIT" console/zcb_console console/zcb_auth | tar -xf - --no-same-owner -C "$into" \
+            || die "the version $COMMIT can't be taken from $SOURCE (see git's message above)."
+    else
+        tar -C "$SOURCE" --exclude=__pycache__ -cf - console/zcb_console console/zcb_auth | tar -xf - --no-same-owner -C "$into" \
+            || die "there's no console in $SOURCE (console/zcb_console and console/zcb_auth are missing)."
+    fi
+    grep -q -e --no-local-bot "$into/console/zcb_console/__main__.py" 2>/dev/null \
+        || die "the version $COMMIT can't run a console without a Bot of its own. Take a later one."
+    printf '%s\n' "$COMMIT" > "$into/VERSION"
+    cp "$HERE/Dockerfile" "$into/Dockerfile"
+    chmod -R u=rwX,go=rX "$into"   # the modes for the image, whatever the umask of the checkout or of root was
+}
+has_image() { docker image inspect "$IMAGE" >/dev/null 2>&1; }
+if has_image && [ "$REBUILD" = no ]; then
+    say "The image $IMAGE is there already."
+else
+    context
+    FRESH=""; if [ "$REBUILD" = yes ]; then FRESH="--pull"; fi
+    if doing "Build the image $IMAGE on $BASE, from $SOURCE."; then
+        docker build $FRESH --build-arg "BASE=$BASE" --build-arg "APP_UID=$APP_UID" -t "$IMAGE" "$WORK/context" \
+            || die "the image was not built (see Docker's message above). Nothing else was changed."
+    fi
+fi
+
+# ---- 2. The data directory ---------------------------------------------------------------------------------------
+if [ ! -d "$DIR" ] && doing "Make $DIR (it belongs to root)."; then install -d -m 755 "$DIR"; fi
+if [ ! -d "$DATA" ]; then
+    if doing "Make $DATA (it belongs to the user $APP_UID and is closed to everybody else)."; then
+        install -d -o "$APP_UID" -g "$APP_UID" -m 700 "$DATA"
+    fi
+elif [ "$(stat -c %a "$DATA")" != 700 ] && doing "Close $DATA to everybody but the user $APP_UID."; then
+    chmod 700 "$DATA"
+fi
+
+# ---- 3. The instance ----------------------------------------------------------------------------------------------
+# Runs one command on the data directory in the program's image, as the container's user, without any network.
+once() {   # once IMAGE COMMAND ...
+    local image="$1"; shift
+    docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+        --memory 200m --pids-limit 64 --log-driver none --user "$APP_UID:$APP_UID" \
+        --mount "type=bind,source=$DATA,target=/data" "$image" "$@"
+}
+# config.json: `show` prints what this script must know, and `ports` sets the two ports. Nothing else in the file is
+# changed, and it's replaced in one rename.
+SETTINGS_PY='
+import json, os, sys
+
+path, what = sys.argv[1:3]
+with open(path, encoding="utf-8") as handle:
+    data = json.load(handle)
+if what == "show":
+    print(data["public_origin"], data.get("phone_port", 0), data.get("remote_bot_port", 0),
+          "own-bot" if data.get("local_bot", True) else "no-bot")
+else:
+    data["phone_port"], data["remote_bot_port"] = map(int, sys.argv[3:5])
+    with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as out:
+        out.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    os.replace(path + ".new", path)
+'
+# Which image reads the settings? This version's. With --check, if that isn't built yet, the one that is running.
+READER="$IMAGE"
+if [ "$CHECK" = yes ] && ! has_image; then READER="$BEFORE"; fi
+PHONE_NOW=""; REMOTE_NOW=""
+if [ "$MADE" = yes ] && [ -z "$READER" ]; then
+    # This happens only with --check, when the data is there (put back from a copy, say) and no image can read it yet.
+    say "There's an instance in $DATA already. A real run reads its settings when the image is built."
+elif [ "$MADE" = yes ]; then
+    SETTINGS="$(once "$READER" python3 -c "$SETTINGS_PY" /data/config.json show)" || die "$DATA/config.json could not be read (see the message above)."
+    read -r ORIGIN PHONE_NOW REMOTE_NOW BOT <<< "$SETTINGS"
+    [[ "$PHONE_NOW $REMOTE_NOW" =~ ^[0-9]+\ [0-9]+$ ]] || die "the ports in $DATA/config.json aren't numbers."
+    [ "$BOT" = no-bot ] || die "$DATA is the data of a console with a Bot of its own (local_bot). This script can't run one of those."
+    [ -z "$HOST" ] || [ "$ORIGIN" = "https://$HOST" ] || die "the instance in $DATA is for $ORIGIN, not for https://$HOST. Give the right --host, or leave it out."
+    HOST="${ORIGIN#https://}"
+    if [ -n "$LANGUAGE" ]; then say "The instance is made already, so --language changes nothing. To change the language, change \"language\" in $DATA/config.json, then run docker restart $NAME."; fi
+fi
+# The port that was given, or the instance's, or the default. (0: there's no way in for Bots elsewhere yet.)
+if [ -z "$PHONE_PORT" ]; then PHONE_PORT="${PHONE_NOW:-18490}"; fi
+if [ -z "$REMOTE_PORT" ]; then REMOTE_PORT="${REMOTE_NOW:-0}"; if [ "$REMOTE_PORT" = 0 ]; then REMOTE_PORT=18492; fi; fi
+[ "$PHONE_PORT" != "$REMOTE_PORT" ] || die "the page and the Bots on other machines need two different ports, not $PHONE_PORT for both."
+# No other program may have one of these ports. The service couldn't start, and nginx would hand cookies and codes to
+# whoever listens there.
+# (ss writes `"python3",pid=71,fd=3`; before iproute 4 it was `"python3",71,3`.)
+holders() { ss -ltnp "sport = :$1" 2>/dev/null | grep -oE '(pid=|",)[0-9]+' | tr -dc '0-9\n' | sort -u || true; }
+listening() { [ -n "$(ss -ltn "sport = :$1" 2>/dev/null | tail -n +2)" ]; }
+RUNNING="$(pid_now)"
+for port in "$PHONE_PORT" "$REMOTE_PORT"; do
+    if listening "$port" && { [ -z "$RUNNING" ] || [ "$(holders "$port")" != "$RUNNING" ]; }; then
+        die "another program holds port $port (ss -ltnp 'sport = :$port' names it). Stop that program, or give other ports."
+    fi
+done
+if [ "$MADE" = no ] && doing "Make the instance in $DATA for https://$HOST, in the language ${LANGUAGE:-en}, without a Bot of its own."; then
+    once "$IMAGE" python3 -m zcb_console init --dir /data --public-origin "https://$HOST" --no-local-bot \
+        --language "${LANGUAGE:-en}" --phone-port "$PHONE_PORT" >/dev/null || die "the instance could not be made (see the message above)."
+fi
+SETTINGS_CHANGED=no
+if [ "$PHONE_NOW $REMOTE_NOW" != "$PHONE_PORT $REMOTE_PORT" ]; then
+    SETTINGS_CHANGED=yes
+    if doing "Set its ports in config.json: $PHONE_PORT for the page, $REMOTE_PORT for Bots on other machines."; then
+        once "$IMAGE" python3 -c "$SETTINGS_PY" /data/config.json ports "$PHONE_PORT" "$REMOTE_PORT" \
+            || die "$DATA/config.json could not be written."
+    fi
+fi
+
+# ---- 4. The container ---------------------------------------------------------------------------------------------
+sed -e "s|@NAME@|$NAME|g" -e "s|@IMAGE@|$IMAGE|g" -e "s|@UID@|$APP_UID|g" -e "s|@DATA@|$DATA|g" -e "s|@TZ@|$ZONE|g" \
+    "$HERE/compose.yaml.in" > "$WORK/compose.yaml"
+AS_IT_SHOULD=yes
+if ! cmp -s "$WORK/compose.yaml" "$DIR/compose.yaml"; then
+    AS_IT_SHOULD=no
+    if doing "Write $DIR/compose.yaml."; then install -m 644 "$WORK/compose.yaml" "$DIR/compose.yaml"; fi
+fi
+ID_BEFORE="$(seen '{{.Id}}')"
+# Does it run, and from the image that has this name now? (--rebuild gives the name to another image.)
+if [ -z "$RUNNING" ] || [ "$(seen '{{.Image}}')" != "$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || true)" ]; then
+    AS_IT_SHOULD=no
+fi
+if [ "$AS_IT_SHOULD" = no ]; then
+    if doing "Start the container $NAME (docker compose up -d)."; then
+        docker compose -p "$NAME" -f "$DIR/compose.yaml" up -d || die "the container could not be started (see Docker's message above)."
+    fi
+fi
+if [ "$SETTINGS_CHANGED" = yes ] && [ -n "$ID_BEFORE" ] && [ "$(seen '{{.Id}}')" = "$ID_BEFORE" ] && [ -n "$RUNNING" ]; then
+    if doing "Restart the container $NAME, because its settings changed."; then docker restart "$NAME" >/dev/null; fi
+    say "The nginx site and the firewall unit of this machine name the ports too. Print both again and put them in place."
+fi
+
+# ---- 5. The commands ----------------------------------------------------------------------------------------------
+if [ "$NAME" = "$DEFAULT_NAME" ]; then
+    for file in "$HERE/../console-admin" "$HERE/console-container-backup"; do
+        if ! cmp -s "$file" "$SBIN/${file##*/}" && doing "Put ${file##*/} into $SBIN."; then
+            install -m 755 "$file" "$SBIN/${file##*/}"
+        fi
+        # Its old name, a second name for the same file.
+        if [ "$(readlink "$SBIN/zcb-${file##*/}" 2>/dev/null || true)" != "${file##*/}" ] \
+                && doing "Put a link with its old name, zcb-${file##*/}, beside it."; then
+            ln -sfn "${file##*/}" "$SBIN/zcb-${file##*/}"
+        fi
+    done
+    ADMIN="console-admin"
+else
+    ADMIN="bash $(cd "$HERE/.." && pwd)/console-admin --container $NAME"
+fi
+
+# Are the firewall unit's rules there, for these ports and this user? The container is on the host's network, so
+# without them it isn't confined. They're put in place by hand, and whatever empties the filter table removes them,
+# while systemctl still calls the unit active. So every run looks and says it last. Nothing is changed here.
+firewall_look() {
+    local ask=no status=0
+    # First a question that every iptables with -w and -C can answer (yes is 0, no is 1). If the answer is anything
+    # else, the next answers would mean nothing. (For a chain that isn't there, an old iptables says 2 and not 1.)
+    if command -v iptables >/dev/null; then iptables -w -C OUTPUT -j ACCEPT 2>/dev/null || status=$?; else status=127; fi
+    if [ "$status" -gt 1 ]; then
+        say ""
+        say "COULD NOT LOOK whether the firewall rules are in place: iptables isn't installed here or doesn't answer (iptables -w -C OUTPUT -j ACCEPT). Without the rules, the container isn't confined (README.md, \"The firewall\")."
+        return
+    fi
+    if iptables -w -C OUTPUT -j "$CHAIN" 2>/dev/null \
+            && iptables -w -C "$CHAIN" -m owner --uid-owner "$APP_UID" -j REJECT 2>/dev/null \
+            && iptables -w -C "$CHAIN" -o lo -d 127.0.0.1 -p tcp -m multiport --dports "$PHONE_PORT,$REMOTE_PORT" \
+                -j REJECT --reject-with tcp-reset 2>/dev/null; then ask=yes; fi
+    if [ "$ask" = yes ]; then say "The firewall rules for the console's ports and user are in place."; return; fi
+    cat <<LOUD
+
+NOT CONFINED: the firewall rules for this console aren't in place, or they are for other ports or another user.
+Until they're in place, the program in the container can connect to every service of this machine and to the
+internet, and every local user can connect to its two ports. If the unit is there and something removed its rules:
+  systemctl restart $FIREWALL_UNIT
+Otherwise print the unit and put it in place (README.md, "The firewall"). USER is the user nginx's workers run as:
+  bash $HERE/setup --print-firewall --nginx-user USER --uid $APP_UID --phone-port $PHONE_PORT --remote-port $REMOTE_PORT
+LOUD
+}
+if [ "$CHECK" = yes ]; then say "Nothing was changed."; firewall_look; exit 0; fi
+
+# ---- 6. Does it answer? -------------------------------------------------------------------------------------------
+answers() { curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 10 "http://127.0.0.1:$1" || true; }
+BACK=""
+case "$BEFORE" in
+    "$IMAGE"|"") ;;
+    "$DEFAULT_NAME":*) BACK="setup --commit ${BEFORE#"$DEFAULT_NAME":} (with the same --name and --dir, if you gave them)" ;;
+esac
+failed() {
+    printf 'Stopped: %s\nSee the container'"'"'s log: docker logs --tail 50 %s\n' "$1" "$NAME" >&2
+    if [ -n "$BACK" ]; then printf 'The previous version is still there (%s). To go back to it: %s\n' "$BEFORE" "$BACK" >&2; fi
+    exit 1
+}
+for _ in $(seq 1 60); do
+    PAGE="$(answers "$PHONE_PORT/c/me")"; WAY_IN="$(answers "$REMOTE_PORT/api/v1/users/me")"
+    if [ "$PAGE $WAY_IN" = "401 401" ]; then break; fi
+    sleep 0.5
+done
+[ "$PAGE" = 401 ] || failed "the page's port $PHONE_PORT answers $PAGE to /c/me without a session. It should answer 401."
+[ "$WAY_IN" = 401 ] || failed "the port $REMOTE_PORT for Bots on other machines answers $WAY_IN to /api/v1/users/me without a key. It should answer 401."
+RUNNING="$(pid_now)"
+for port in "$PHONE_PORT" "$REMOTE_PORT"; do
+    [ "$(holders "$port")" = "$RUNNING" ] || failed "the container $NAME doesn't hold port $port (ss -ltnp 'sport = :$port' shows what does)."
+done
+say "The console is running: container $NAME, version $COMMIT. Both ports answer 401 without a session or a key, as they should."
+if [ -n "$BACK" ]; then
+    say "The previous version is still there ($BEFORE). To go back to it: $BACK"
+fi
+if [ "$MADE" = no ]; then
+    SELF="$HERE/setup"
+    cat <<NEXT
+Next, run these yourself (README.md beside this script says how):
+  bash $SELF --print-firewall --nginx-user USER --uid $APP_UID --phone-port $PHONE_PORT --remote-port $REMOTE_PORT
+  bash $SELF --print-nginx --host $HOST --phone-port $PHONE_PORT --remote-port $REMOTE_PORT
+  $ADMIN add-machine MACHINE --keyfile FILE
+  $ADMIN add-person --login LOGIN --role owner --machine MACHINE --root DIR
+  $ADMIN link LOGIN
+NEXT
+fi
+firewall_look

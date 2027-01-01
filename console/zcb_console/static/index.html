@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e0f12" media="(prefers-color-scheme: dark)">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+<title>我的魔杖</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/icons/icon-32.png">
+<link rel="icon" type="image/png" sizes="48x48" href="/static/icons/icon-48.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/icon-180.png">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/asks.css">
+<script src="/static/js/theme.js"></script>
+<script defer src="/static/vendor/katex.min.js"></script>
+<script type="module" src="/static/js/main.js"></script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-grow" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"/></symbol>
+  <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M19 10h-5V5M14 10l6-6M5 14h5v5M10 14l-6 6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4h6M10 4v6l-3 4h10l-3-4V4M12 14v6"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="10.5" rx="3"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3M9 20.5h6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5.5M6 11.5l6-6 6 6"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol>
+</svg>
+
+<div id="app" class="app" data-view="list">
+
+  <div id="boot" class="boot">
+    <p id="boot-text" class="boot-text" data-t="boot"></p>
+    <button type="button" id="boot-retry" class="button" data-t="retry" hidden></button>
+  </div>
+
+  <div id="conn-bar" class="conn-bar" role="status" hidden><span class="spinner"></span><span data-t="reconnecting"></span></div>
+  <div id="bot-bar" class="conn-bar bot-bar" role="status" data-t="botAway" hidden></div>
+  <button type="button" id="session-bar" class="conn-bar session-bar" hidden></button>
+
+  <div id="shell" class="shell" hidden>
+
+    <aside id="list-pane" class="pane list-pane">
+      <header class="bar">
+        <button type="button" id="menu-button" class="icon-button" data-t-label="menu" aria-haspopup="dialog" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
+        <h1 id="app-name" class="bar-title"></h1>
+
+        <div id="search-box" class="search" hidden>
+          <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"/></svg>
+          <input type="search" id="search" class="search-input" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-t-placeholder="searchPlaceholder" data-t-aria="searchLabel">
+        </div>
+        <button type="button" id="search-button" class="icon-button" data-t-label="searchLabel"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></button>
+        <button type="button" id="search-off" class="icon-button" data-t-label="searchOff" hidden><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+        <button type="button" id="new-button" class="icon-button" data-t-label="newConversation"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+      </header>
+      <nav id="conv-scroll" class="conv-scroll">
+        <ul id="conv-list" class="conv-list"></ul>
+        <p id="list-note" class="note" hidden></p>
+        <button type="button" id="search-messages" class="search-messages" hidden><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span id="search-messages-text"></span></button>
+      </nav>
+    </aside>
+
+    <main id="conv-pane" class="pane conv-pane">
+      <div id="conv-none" class="conv-none"><p class="note" data-t="nothingOpen"></p></div>
+      <section id="conv" class="conv" hidden>
+        <header class="bar conv-bar">
+          <button type="button" id="back-button" class="icon-button back-button" data-t-label="back"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button>
+          <div class="conv-heading">
+            <h2 id="conv-title" class="conv-title"></h2>
+            <p id="conv-sub" class="conv-sub"><span id="conv-mark" class="mark"></span><span id="conv-cli" class="conv-cli"></span><span id="conv-machine" class="conv-machine" hidden></span><span id="conv-gone" class="conv-gone" hidden></span><span id="conv-dir" class="conv-dir"></span><span id="conv-busy" class="flag-busy" hidden><span class="spinner"></span><span class="busy-on" data-t="busy"></span><span class="busy-off" data-t="busyAway"></span></span></p>
+          </div>
+
+          <button type="button" id="asks-button" class="asks-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="asks-panel" hidden><span class="asks-pill"><span class="asks-pill-mark" data-t="askMark" aria-hidden="true"></span><span class="asks-pill-title" data-t="askTitle"></span><span id="asks-button-count" class="asks-count"></span></span></button>
+          <button type="button" id="conv-more" class="icon-button" data-t-label="convMenu" aria-haspopup="menu"><svg class="icon icon-dots" aria-hidden="true"><use href="#i-more"/></svg></button>
+        </header>
+        <div class="thread-wrap">
+          <div id="thread" class="thread">
+            <div id="history" class="history" hidden>
+              <button type="button" id="history-more" class="button button-small history-more" data-t="historyOpen"></button>
+              <p id="history-note" class="history-note" hidden></p>
+              <div id="history-turns" class="history-turns"></div>
+              <p id="history-caption" class="history-caption" data-t="historyCaption" hidden></p>
+            </div>
+            <p id="older" class="thread-note" data-t="olderLoading" hidden></p>
+            <p id="thread-start" class="thread-note" data-t="threadStart" hidden></p>
+            <div id="messages" class="messages"></div>
+            <p id="thread-note" class="note" hidden></p>
+          </div>
+          <button type="button" id="jump" class="jump" data-t="newBelow" hidden></button>
+          <p id="drop-note" class="drop-note" data-t="dropHere"></p>
+        </div>
+        <div id="unbound" class="conv-notice" role="status" hidden>
+          <p class="conv-notice-text" data-t="unboundText"></p>
+          <p id="unbound-error" class="form-error" role="alert" hidden></p>
+          <div class="conv-notice-actions">
+            <button type="button" id="unbound-delete" class="button button-small button-quiet-danger" data-t="delete"></button>
+            <button type="button" id="unbound-retry" class="button button-small button-primary" data-t="retry"></button>
+          </div>
+        </div>
+        <p id="notices-line" class="conv-notice conv-notice-calm" data-t="noticesLine" hidden></p>
+        <p id="board-line" class="conv-notice conv-notice-calm" hidden></p>
+        <p id="removed-line" class="conv-notice conv-notice-calm" data-t="machineRemoved" hidden></p>
+        <div id="composer-wrap" class="composer-wrap">
+          <div id="palette" class="palette" role="listbox" data-t-aria="commandsLabel" hidden></div>
+          <div id="attachments" class="attachments" data-t-aria="attachmentsLabel" role="group" hidden></div>
+          <input type="file" id="file-input" class="offscreen" multiple tabindex="-1" aria-hidden="true">
+          <form id="composer" class="composer" autocomplete="off">
+            <button type="button" id="more-button" class="round-button composer-more" data-t-label="more" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+            <button type="button" id="stop-button" class="round-button button-stop" data-t-label="stop" hidden><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg></button>
+            <div class="text-box">
+              <textarea id="text" class="text" rows="1" enterkeyhint="enter" aria-controls="palette" data-t-placeholder="inputPlaceholder"></textarea>
+              <button type="button" id="composer-grow" class="text-grow" data-t-label="composerGrow"><svg class="icon icon-grow" aria-hidden="true"><use href="#i-grow"/></svg><svg class="icon icon-shrink" aria-hidden="true"><use href="#i-shrink"/></svg></button>
+            </div>
+            <button type="submit" id="send-button" class="round-button button-send" data-t-label="send"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button>
+            <button type="button" id="voice-button" class="round-button button-send button-voice" data-t-label="voice" hidden><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg></button>
+          </form>
+          <div id="voice-bar" class="composer voice-bar" hidden>
+            <span class="voice-dot" aria-hidden="true"></span>
+            <span id="voice-clock" class="voice-clock" role="timer">0:00</span>
+            <button type="button" id="voice-cancel" class="button" data-t="cancel"></button>
+            <button type="button" id="voice-send" class="button button-primary" data-t="send"></button>
+          </div>
+        </div>
+      </section>
+
+      <div id="reader-layer" class="reader-layer" role="dialog" aria-modal="true" data-t-aria="enlarge" hidden>
+        <div id="reader-scroll" class="reader-scroll" tabindex="-1"><div id="reader-body" class="body reader-body"></div></div>
+        <button type="button" id="reader-close" class="reader-close" data-t-label="close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+    </main>
+
+
+
+    <div id="asks-layer" class="asks-layer" hidden>
+      <section id="asks-panel" class="asks-panel" role="dialog" data-t-aria="askPanel">
+        <header class="asks-bar">
+          <div class="asks-tabs" role="tablist">
+            <button type="button" id="asks-tab-open" class="tab" role="tab" aria-selected="true" aria-controls="asks-page-open"><span data-t="askTitle"></span><span id="asks-tab-count" class="asks-count" hidden></span></button>
+            <button type="button" id="asks-tab-said" class="tab" role="tab" aria-selected="false" aria-controls="asks-page-said" data-t="askSaid"></button>
+          </div>
+          <button type="button" id="asks-close" class="icon-button" data-t-label="close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </header>
+        <div id="asks-page-open" class="asks-page" role="tabpanel" aria-labelledby="asks-tab-open">
+          <div id="asks-groups" class="asks-groups"></div>
+          <p id="asks-none" class="note" hidden></p>
+        </div>
+        <div id="asks-page-said" class="asks-page" role="tabpanel" aria-labelledby="asks-tab-said" hidden>
+          <div id="asks-said" class="asks-said"></div>
+          <p id="asks-said-none" class="note" data-t="askSaidNone" hidden></p>
+        </div>
+        <form id="asks-answer" class="asks-answer" autocomplete="off" hidden>
+          <input type="text" id="asks-text" class="field-input" maxlength="2000" enterkeyhint="send">
+          <button type="submit" id="asks-send" class="button button-primary" data-t="send"></button>
+        </form>
+      </section>
+    </div>
+
+  </div>
+
+  <div id="menu" class="layer layer-menu" hidden>
+    <div class="sheet menu-sheet" role="dialog" aria-modal="true" data-t-aria="menu">
+      <p id="menu-user" class="menu-user"></p>
+      <p id="menu-device" class="menu-line"></p>
+      <p id="menu-device-new" class="menu-notice" role="status" hidden></p>
+      <a id="menu-auth" class="menu-link" href="/auth/" data-t="menuAuth"></a>
+      <button type="button" id="menu-usage" class="menu-link menu-row" data-t="usage" hidden></button>
+      <button type="button" id="menu-release" class="menu-link menu-row" hidden><span data-t="releaseRow"></span><span id="menu-release-state" class="menu-row-state" role="status" hidden></span><span id="menu-version-here" class="menu-row-state" hidden></span></button>
+      <button type="button" id="menu-search" class="menu-link menu-row" data-t="searchTitle"></button>
+      <button type="button" id="menu-archive" class="menu-link menu-row" data-t="archiveList"></button>
+      <div class="menu-sizes">
+        <p id="menu-size-label" class="menu-line" data-t="textSize"></p>
+        <div id="text-sizes" class="size-steps" role="radiogroup" aria-labelledby="menu-size-label"></div>
+      </div>
+      <div id="menu-theme" class="menu-sizes">
+        <p id="menu-theme-label" class="menu-line" data-t="theme"></p>
+        <div id="theme-steps" class="size-steps theme-steps" role="radiogroup" aria-labelledby="menu-theme-label">
+          <button type="button" class="size-step" role="radio" data-theme-choice="system" data-t="themeSystem"></button>
+          <button type="button" class="size-step" role="radio" data-theme-choice="light" data-t="themeLight"></button>
+          <button type="button" class="size-step" role="radio" data-theme-choice="dark" data-t="themeDark"></button>
+        </div>
+      </div>
+      <div class="menu-sizes">
+        <p id="menu-sound-label" class="menu-line" data-t="sound"></p>
+        <div id="sound-steps" class="size-steps sound-steps" role="radiogroup" aria-labelledby="menu-sound-label">
+          <button type="button" class="size-step" role="radio" data-sound="on" data-t="soundOn"></button>
+          <button type="button" class="size-step" role="radio" data-sound="off" data-t="soundOff"></button>
+        </div>
+      </div>
+      <div id="menu-machines" class="menu-machines" hidden>
+        <p id="menu-machines-label" class="menu-line" data-t="machines"></p>
+        <ul id="menu-machine-list" class="menu-machine-list" aria-labelledby="menu-machines-label"></ul>
+      </div>
+      <p id="menu-version" class="menu-line menu-build"></p>
+      <button type="button" id="menu-close" class="button menu-close" data-t="close"></button>
+    </div>
+  </div>
+
+  <div id="new-layer" class="layer layer-bottom" hidden>
+    <form id="new-form" class="sheet new-sheet" autocomplete="off" role="dialog" aria-modal="true" data-t-aria="newTitle">
+      <div class="tools-head">
+        <h2 class="sheet-title" data-t="newTitle"></h2>
+        <button type="button" id="new-board" class="button button-small" data-t="newBoard" hidden></button>
+      </div>
+      <label id="new-machine-field" class="field" hidden>
+        <span class="field-label" data-t="machine"></span>
+        <select id="new-machine" class="field-input field-select"></select>
+      </label>
+      <div id="new-tabs" class="tabs" role="tablist" hidden>
+        <button type="button" id="new-tab-new" class="tab" role="tab" aria-selected="true" aria-controls="new-pane" data-t="newTabNew"></button>
+        <button type="button" id="new-tab-attach" class="tab" role="tab" aria-selected="false" aria-controls="attach-pane" data-t="newTabAttach"></button>
+      </div>
+      <div id="new-pane" class="new-pane" role="tabpanel">
+        <fieldset id="new-backends" class="segments">
+          <legend class="field-label" data-t="newBackend"></legend>
+        </fieldset>
+        <div class="field">
+          <label class="field-label" for="new-cwd" data-t="newCwd"></label>
+          <input type="text" id="new-cwd" class="field-input" autocapitalize="off" autocorrect="off" spellcheck="false" data-t-placeholder="newCwdPlaceholder">
+          <p id="new-dirs-note" class="field-note" hidden></p>
+          <div id="new-dirs" class="dir-list" role="group" data-t-aria="newDirs" hidden></div>
+          <div id="new-subdirs-box" class="subdirs" hidden>
+            <p id="new-subdirs-head" class="field-note"></p>
+            <div id="new-subdirs" class="dir-list subdir-list" role="group" data-t-aria="newSubdirs"></div>
+            <p id="new-subdirs-note" class="field-note" hidden></p>
+          </div>
+        </div>
+        <label id="new-model-field" class="field" hidden>
+          <span class="field-label" data-t="newModel"></span>
+          <select id="new-model" class="field-input field-select"></select>
+        </label>
+        <label id="new-effort-field" class="field" hidden>
+          <span class="field-label" data-t="newEffort"></span>
+          <select id="new-effort" class="field-input field-select"></select>
+        </label>
+        <label class="field">
+          <span class="field-label" data-t="newName"></span>
+          <input type="text" id="new-name" class="field-input" maxlength="60" data-t-placeholder="newNamePlaceholder">
+        </label>
+      </div>
+      <div id="attach-pane" class="new-pane" role="tabpanel" hidden>
+        <p class="sheet-note" data-t="attachNote"></p>
+        <div class="attach-find">
+          <input type="search" id="attach-search" class="field-input" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-t-placeholder="attachSearch" data-t-aria="attachSearch">
+          <select id="attach-backend" class="field-input field-select" data-t-aria="attachBackend">
+            <option value="" data-t="attachAll"></option>
+          </select>
+        </div>
+        <ul id="attach-list" class="attach-list"></ul>
+        <p id="attach-note" class="field-note" hidden></p>
+        <button type="button" id="attach-more" class="button button-small attach-more" data-t="attachMore" hidden></button>
+        <label class="field">
+          <span class="field-label" data-t="newName"></span>
+          <input type="text" id="attach-title" class="field-input" maxlength="60" data-t-placeholder="newNamePlaceholder">
+        </label>
+      </div>
+      <p id="new-error" class="form-error" role="alert" hidden></p>
+      <div class="sheet-actions sheet-actions-stay">
+        <button type="button" id="new-cancel" class="button" data-t="cancel"></button>
+        <button type="submit" id="new-submit" class="button button-primary" data-t="create"></button>
+      </div>
+    </form>
+  </div>
+
+  <div id="conv-menu" class="layer layer-bottom" hidden>
+    <div class="sheet sheet-rows" role="menu" data-t-aria="convMenu">
+      <p id="conv-menu-title" class="sheet-caption"></p>
+      <button type="button" id="conv-menu-info" class="sheet-row" role="menuitem" data-t="convInfo"></button>
+      <button type="button" id="conv-menu-pin" class="sheet-row" role="menuitem"></button>
+      <button type="button" id="conv-menu-search" class="sheet-row" role="menuitem" data-t="searchHere"></button>
+      <button type="button" id="conv-menu-fork" class="sheet-row" role="menuitem" data-t="fork"></button>
+      <button type="button" id="conv-menu-rename" class="sheet-row" role="menuitem" data-t="rename"></button>
+      <button type="button" id="conv-menu-archive" class="sheet-row" role="menuitem" data-t="archive"></button>
+      <button type="button" id="conv-menu-close" class="button sheet-rows-close" data-t="cancel"></button>
+    </div>
+  </div>
+
+  <div id="archive-layer" class="layer layer-bottom" hidden>
+    <div class="sheet archive-sheet" role="dialog" aria-modal="true" aria-labelledby="archive-title">
+      <div class="tools-head">
+        <h2 id="archive-title" class="sheet-title" data-t="archiveList"></h2>
+        <button type="button" id="archive-close" class="button button-small" data-t="close"></button>
+      </div>
+      <p id="archive-note" class="sheet-note" role="status" hidden></p>
+      <ul id="archive-list" class="archive-list"></ul>
+    </div>
+  </div>
+
+  <div id="forward-layer" class="layer layer-bottom" hidden>
+    <div class="sheet forward-sheet" role="dialog" aria-modal="true" aria-labelledby="forward-title">
+      <div class="tools-head">
+        <h2 id="forward-title" class="sheet-title" data-t="forwardTo"></h2>
+        <button type="button" id="forward-close" class="button button-small" data-t="close"></button>
+      </div>
+      <input type="search" id="forward-find" class="field-input" maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-t-placeholder="forwardFind" data-t-aria="forwardFind">
+      <ul id="forward-list" class="forward-list" role="listbox" data-t-aria="forwardTo"></ul>
+      <p id="forward-none" class="sheet-note forward-none" hidden></p>
+      <label class="field-label forward-label" for="forward-text" data-t="forwardText"></label>
+      <textarea id="forward-text" class="field-input forward-text" rows="7" spellcheck="false"></textarea>
+      <p id="forward-note" class="forward-note" role="status" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" id="forward-send" class="button button-primary" data-t="send"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="search-layer" class="layer layer-bottom" hidden>
+    <div class="sheet search-sheet" role="dialog" aria-modal="true" aria-labelledby="search-title">
+      <div class="tools-head">
+        <h2 id="search-title" class="sheet-title" data-t="searchTitle"></h2>
+        <button type="button" id="search-close" class="button button-small" data-t="close"></button>
+      </div>
+      <form id="search-form" class="search-form" role="search">
+        <input type="search" id="search-text" class="field-input" maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-t-placeholder="searchTextHint" data-t-aria="searchTitle">
+        <button type="submit" id="search-go" class="button button-primary" data-t="searchGo"></button>
+      </form>
+      <div id="search-where" class="search-choice" role="radiogroup" data-t-aria="searchWhere">
+        <button type="button" class="size-step" role="radio" data-t="searchEverywhere"></button>
+        <button type="button" id="search-here" class="size-step" role="radio" hidden><span data-t="searchThisOne"></span><span id="search-here-title" class="search-here-title"></span></button>
+      </div>
+      <div class="search-choice">
+        <div id="search-kind" class="search-choice" role="radiogroup" data-t-aria="searchWhat">
+          <button type="button" class="size-step" role="radio" data-kind="messages" data-t="searchMessages"></button>
+          <button type="button" class="size-step" role="radio" data-kind="files" data-t="searchFiles"></button>
+        </div>
+        <label class="search-archived"><input type="checkbox" id="search-archived"><span data-t="searchArchived"></span></label>
+      </div>
+      <p id="search-note" class="sheet-note" role="status" hidden></p>
+      <div id="search-hits" class="search-hits"></div>
+      <p id="search-cut" class="search-cut" hidden><span data-t="searchCut"></span><button type="button" id="search-on" class="button button-small" data-t="searchGoOn"></button></p>
+      <button type="button" id="search-more" class="button search-more" data-t="searchMore" hidden></button>
+    </div>
+  </div>
+
+  <div id="msg-menu" class="layer layer-bottom" hidden>
+    <div class="sheet sheet-rows" role="menu" data-t-aria="messageMenu">
+      <button type="button" id="msg-menu-copy" class="sheet-row" role="menuitem" data-t="copyWhole"></button>
+      <button type="button" id="msg-menu-enlarge" class="sheet-row" role="menuitem" data-t="enlarge"></button>
+      <button type="button" id="msg-menu-quote" class="sheet-row" role="menuitem" data-t="quoteReply"></button>
+      <button type="button" id="msg-menu-forward" class="sheet-row" role="menuitem" data-t="forwardTo"></button>
+      <button type="button" id="msg-menu-resend" class="sheet-row" role="menuitem" data-t="resend"></button>
+      <button type="button" id="msg-menu-close" class="button sheet-rows-close" data-t="cancel"></button>
+    </div>
+  </div>
+
+  <div id="info-layer" class="layer layer-bottom" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="info-title">
+      <h2 id="info-title" class="sheet-title" data-t="convInfo"></h2>
+      <p id="info-note" class="sheet-note" hidden></p>
+      <dl id="info-list" class="info-list"></dl>
+      <div class="sheet-actions">
+        <button type="button" id="info-close" class="button" data-t="close"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tools-layer" class="layer layer-bottom" hidden>
+    <div class="sheet tools-sheet" role="dialog" aria-modal="true" aria-labelledby="tools-title">
+      <div class="tools-head">
+        <h2 id="tools-title" class="sheet-title" data-t="toolsTitle"></h2>
+        <button type="button" id="tools-close" class="button button-small" data-t="close"></button>
+      </div>
+      <p class="sheet-note" data-t="toolsNote"></p>
+      <p id="tools-note" class="sheet-note" hidden></p>
+      <div id="tools-groups" class="tools-groups"></div>
+      <svg id="tool-lock" class="icon tool-lock" aria-hidden="true" hidden><use href="#i-lock"/></svg>
+      <svg id="icon-i-pin" class="icon" aria-hidden="true" hidden><use href="#i-pin"/></svg>
+    </div>
+  </div>
+
+  <div id="usage-layer" class="layer layer-bottom" hidden>
+    <div class="sheet usage-sheet" role="dialog" aria-modal="true" aria-labelledby="usage-title">
+      <h2 id="usage-title" class="sheet-title" data-t="usage"></h2>
+      <label id="usage-machine-field" class="field" hidden>
+        <span class="field-label" data-t="machine"></span>
+        <select id="usage-machine" class="field-input field-select"></select>
+      </label>
+      <p id="usage-note" class="sheet-note" role="status" hidden></p>
+      <div id="usage-body" class="body usage-body"></div>
+      <div class="sheet-actions">
+        <button type="button" id="usage-refresh" class="button" data-t="refresh"></button>
+        <button type="button" id="usage-close" class="button" data-t="close"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="release-layer" class="layer layer-bottom" hidden>
+    <div class="sheet release-sheet" role="dialog" aria-modal="true" aria-labelledby="release-title">
+      <h2 id="release-title" class="sheet-title" data-t="releaseRow"></h2>
+      <p id="release-installed" class="sheet-note release-installed"></p>
+      <p id="release-note" class="sheet-note" role="status" hidden></p>
+      <div id="release-body" class="release-body"></div>
+      <p id="release-error" class="form-error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" id="release-refresh" class="button" data-t="refresh"></button>
+        <button type="button" id="release-close" class="button" data-t="close"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="prompt-layer" class="layer layer-bottom" hidden>
+    <form id="prompt-form" class="sheet" autocomplete="off" role="dialog" aria-modal="true" aria-labelledby="prompt-title">
+      <h2 id="prompt-title" class="sheet-title"></h2>
+      <p id="prompt-hint" class="sheet-note" hidden></p>
+      <input type="text" id="prompt-input" class="field-input" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-labelledby="prompt-title" aria-describedby="prompt-hint">
+      <p id="prompt-error" class="form-error" role="alert" hidden></p>
+      <ul id="prompt-picks" class="picks" hidden></ul>
+      <div class="sheet-actions">
+        <button type="button" id="prompt-cancel" class="button" data-t="cancel"></button>
+        <button type="submit" id="prompt-ok" class="button button-primary"></button>
+      </div>
+    </form>
+  </div>
+
+  <div id="ask-layer" class="layer layer-bottom" hidden>
+    <div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="ask-text">
+      <p id="ask-text" class="sheet-text"></p>
+      <pre id="ask-detail" class="sheet-detail" hidden></pre>
+      <div class="sheet-actions">
+        <button type="button" id="ask-no" class="button" data-t="cancel"></button>
+        <button type="button" id="ask-yes" class="button button-primary"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="code-layer" class="layer layer-bottom" hidden>
+    <form id="code-form" class="sheet" autocomplete="off" novalidate role="dialog" aria-modal="true" aria-labelledby="code-title">
+      <h2 id="code-title" class="sheet-title" data-t="codeTitle"></h2>
+      <p id="code-note" class="sheet-note" data-t="codeNote"></p>
+      <input type="text" id="code-input" class="field-input code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" spellcheck="false" autocapitalize="off" data-t-placeholder="codePlaceholder" data-t-aria="codeLabel" aria-describedby="code-note">
+      <p id="code-error" class="form-error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" id="code-cancel" class="button" data-t="cancel"></button>
+        <button type="submit" id="code-ok" class="button button-primary" data-t="confirm"></button>
+      </div>
+    </form>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+</div>
+</body>
+</html>

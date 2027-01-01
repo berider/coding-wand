@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="format-detection" content="telephone=no">
+<title>{{app}}</title>
+{{icon}}
+<link rel="stylesheet" href="/auth/static/auth.css">
+<script type="module" src="/auth/static/devices.js"></script>
+</head>
+<body>
+<main>
+  <div class="topline">
+    <p class="app">{{app}}</p>
+    <a class="button small" href="/" data-t="back"></a>
+  </div>
+  <h1 data-t="devicesTitle"></h1>
+  <noscript><p class="notice">{{needs_js}}</p></noscript>
+  <p class="muted"><span data-t="signedInAs"></span><span id="who"></span></p>
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <section class="card">
+    <h2 data-t="myDevices"></h2>
+    <ul id="devices" class="devices"></ul>
+    <button id="add" type="button" class="primary wide" data-t="addDevice"></button>
+    <div id="link-panel" hidden>
+      <p id="link-lead" class="notice"></p>
+      <label for="link-url" data-t="linkLabel"></label>
+      <input id="link-url" class="link" type="text" readonly>
+      <div class="row">
+        <button id="link-copy" type="button" data-t="copy"></button>
+        <button id="link-hide" type="button" data-t="hide"></button>
+      </div>
+    </div>
+  </section>
+
+  <div id="others"></div>
+
+  <section class="card">
+    <div class="row">
+      <button id="logout" type="button" data-t="logout"></button>
+      <button id="logout-all" type="button" class="danger" data-t="logoutAll"></button>
+    </div>
+  </section>
+
+  <dialog id="code-dialog">
+    <form id="code-form" autocomplete="off" novalidate>
+      <p data-t="codeLead"></p>
+      <label for="code" data-t="code"></label>
+      <input id="code" class="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+             spellcheck="false" autocapitalize="off" data-t-placeholder="codePlaceholder">
+      <p id="code-error" class="error" role="alert" hidden></p>
+      <div class="row">
+        <button id="code-cancel" type="button" data-t="cancel"></button>
+        <button id="code-confirm" type="submit" class="primary" data-t="confirm"></button>
+      </div>
+    </form>
+  </dialog>
+</main>
+</body>
+</html>
