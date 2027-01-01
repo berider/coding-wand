@@ -127,8 +127,8 @@ Do steps 1 to 4 before `setup`.
 
    | | Port 443 | When 443 is taken |
    |---|---|---|
-   | Windows, macOS | `tailscale serve --bg 8390` | `tailscale serve --bg --https=8443 8390` |
-   | Linux | `sudo tailscale serve --bg 8390` | `sudo tailscale serve --bg --https=8443 8390` |
+   | Windows, macOS with the Tailscale app | `tailscale serve --bg 8390` | `tailscale serve --bg --https=8443 8390` |
+   | Linux, macOS with Homebrew's Tailscale (no app) | `sudo tailscale serve --bg 8390` | `sudo tailscale serve --bg --https=8443 8390` |
 
    - `--bg` keeps it running after the terminal closes and brings it back after a restart. Without it, the address stops
      working when you close the terminal.

@@ -147,7 +147,8 @@ class Finding(unittest.TestCase):
 
     def test_the_document_gives_the_same_commands(self) -> None:
         text = (desktop.CONSOLE / "DESKTOP.md").read_text(encoding="utf-8")
-        for system, first in (("win32", "Windows, macOS"), ("linux", "Linux")):
+        with_sudo = "Linux, macOS with Homebrew's Tailscale (no app)"
+        for system, first in (("win32", "Windows, macOS with the Tailscale app"), ("linux", with_sudo), ("darwin", with_sudo)):
             found = FIND(system=system, which=lambda name: name, is_file=lambda path: False)
             self.assertIn(f"| {first} | `{found.serve(443, 8390)}` | `{found.serve(8443, 8390)}` |", text)
 
