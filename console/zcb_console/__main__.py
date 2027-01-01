@@ -160,8 +160,7 @@ def cmd_add_person(args: argparse.Namespace) -> int:
             print(f"person {person['id']}: {person['name']}, login user {person['auth_user_id']}, "
                   f"roots {', '.join(person['roots'])}")
         print(f"For the Bot's own config.env: {person['id']} must be in WAND_ALLOWED_USER_IDS, "
-              "and the roots under its WAND_WORKSPACE_ROOTS. If a line there still begins with ZCB_, change that one and "
-              "don't add a second")
+              "and the roots under its WAND_WORKSPACE_ROOTS.")
         return 0
     finally:
         store.close()

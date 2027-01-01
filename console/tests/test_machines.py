@@ -747,7 +747,9 @@ class Administration(unittest.TestCase):
         said = self.admin("add-person", "--auth-user", "1", "--name", "Ada", "--machine", "公司",
                           "--root", "c:/Code", "--root", "D:\\work\\")
         self.assertIn("on machine 公司: roots c:\\Code, D:\\work", said)
-        self.assertIn("If a line there still begins with ZCB_, change that one and don't add a second", said)
+        self.assertIn("For the Bot's own config.env: 10 must be in WAND_ALLOWED_USER_IDS, and the roots under its "
+                      "WAND_WORKSPACE_ROOTS.", said)
+        self.assertNotIn("ZCB_", said)
         listing = self.admin("list-people")
         self.assertIn(" 10  Ada  login user 1  roots /srv/work/ada", listing)
         self.assertIn("on 公司: roots c:\\Code, D:\\work", listing)
