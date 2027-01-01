@@ -146,7 +146,7 @@ rather build your own. [android-console/README.md](android-console/README.md) co
    [deploy/console/container/README.md](deploy/console/container/README.md).
 3. **On a PC or a Mac by itself**, for one person, with no server and no domain:
    [console/DESKTOP.md](console/DESKTOP.md). From your phone you reach it over Tailscale, or by an HTTPS name of your
-   own. It hasn't run on a real Windows PC or a real Mac yet. It gives up the separation that the server install has
+   own. It has run on a real Mac, not yet on a real Windows PC. It gives up the separation that the server install has
    (the document says what you lose), and you update it from a terminal with one command, not from the page.
 
 To put a Bot on another computer and join it to the console on your server, see [docs/LINUX.md](docs/LINUX.md),
@@ -196,17 +196,21 @@ is newer than the ones for Claude Code and Codex. Here's what has been tested, a
 - The installation of the page alone (`--no-bot`): its certificate and site, running it again, and updates from the
   terminal.
 - A Bot on Linux joining such a console over the internet.
+- A Bot on a Mac (Apple silicon) joining a console that already has a Bot on another machine: the install, a Codex task,
+  the start at login.
+- The console on a Mac by itself: set up, started at login, reached from a phone over Tailscale, a Codex task.
 
 And here's what hasn't been tested yet:
 
 - the installation with the Bot beside the page, and so the update from the page;
 - the way back to an earlier version, and the uninstaller (both tested with stand-ins only);
-- two Bots on one page, each on a machine of its own, and so several people who each bring their own computer;
-- a Bot on a Windows PC or a Mac joining a console;
-- the console on a PC or a Mac by itself, on real machines. That's the only way without a server.
+- several people who each bring their own computer;
+- a Bot on a Windows PC joining a console, and on a Mac anything beyond a first Codex task (the other CLIs, `/restart`,
+  `/upgrade`, sleep);
+- the console on a Windows PC by itself, and on a Mac its removal and anything beyond a first task.
 
 So expect rough edges. Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md). What helps most right
-now is a report from a real install, or from a first run on Windows or a Mac.
+now is a report from a real install, above all from a first run on Windows.
 
 This project began at 2 a.m. Beijing time on 18 July 2026. From a bot inside a chat app to today's Wand, it took
 many rounds to become what you see here.
@@ -308,7 +312,7 @@ agent 碰的每个文件、每个结果都留在自己的机器上；没有任�
    （[docs/CONSOLE.md](docs/CONSOLE.md) 第 3 节）。那台服务器上不用 Docker，也不用装 CLI。系统较旧、有 Docker 的，另有容器装法：
    [deploy/console/container/README.md](deploy/console/container/README.md)。
 3. **单独一台 PC 或 Mac**，一个人用，不要服务器和域名：[console/DESKTOP.md](console/DESKTOP.md)（英文）。手机要连上它，走 Tailscale，
-   或者用你自己的 HTTPS 域名。它还没在真实的 Windows 电脑或 Mac 上跑过，没有服务器装法的那些隔离（文档里写明了少了什么），更新是在终端里
+   或者用你自己的 HTTPS 域名。它在真实的 Mac 上跑过，还没在真实的 Windows 电脑上跑过；没有服务器装法的那些隔离（文档里写明了少了什么），更新是在终端里
    敲一条命令，不在网页里。
 
 在另一台电脑上装 Bot、接到你服务器上的控制台：[docs/LINUX.md](docs/LINUX.md)、[docs/WINDOWS.md](docs/WINDOWS.md)、[docs/MACOS.md](docs/MACOS.md)
@@ -348,12 +352,14 @@ agent 碰的每个文件、每个结果都留在自己的机器上；没有任�
 - 整条链路，三个真实的 CLI（Claude Code、Codex、Antigravity）都测过；控制台是手工启动的，和 Bot 在同一台机器上。
 - 只放网页的装法（`--no-bot`）：证书和站点、重复运行安装脚本、从终端更新。
 - Linux 上的 Bot 经公网连进这样的控制台。
+- Mac（Apple 芯片）上的 Bot 接进一个已经有另一台机器的 Bot 的控制台：安装、一个 Codex 任务、登录后自动启动。
+- 控制台单独装在一台 Mac 上：安装、登录后自动启动、手机经 Tailscale 打开、一个 Codex 任务。
 
-还没测过的：Bot 和网页装在一起的装法，因而也包括从网页里更新；退回旧版本和卸载（只用替身测过）；两个 Bot 各在一台机器上、连同一个
-网页，因而也包括几个人各带自己的电脑；Windows 电脑或 Mac 上的 Bot 接进控制台；控制台单独装在一台真实的 PC 或 Mac 上（不要服务器的用法只有这一种）。
+还没测过的：Bot 和网页装在一起的装法，因而也包括从网页里更新；退回旧版本和卸载（只用替身测过）；几个人各带自己的电脑、连同一个
+网页；Windows 电脑上的 Bot 接进控制台；控制台单独装在一台 Windows 电脑上；Mac 上第一个 Codex 任务以外的事（另两家 CLI、`/restart`、`/upgrade`、睡眠、卸载）。
 
 会有毛刺。欢迎提 issue 和 PR，见 [CONTRIBUTING.md](CONTRIBUTING.md)（有中文）。现在最有用的是：真实安装的反馈（你跑了什么、看到了什么），
-以及第一次在 Windows 或 Mac 上运行的情况。
+尤其是第一次在 Windows 上运行的情况。
 
 我们这项目从北京时间 2026 年 7 月 18 号凌晨两点开始，从聊天软件里的机器人到现在的魔杖，历经多次迭代，终于有了现在这个模样。
 

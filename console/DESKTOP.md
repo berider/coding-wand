@@ -1,7 +1,9 @@
 # The console on your own Windows PC or Mac
 
-> **Status.** First version. Nothing on this page has run on a real Windows PC or a real Mac yet; it
-> was tested on Linux with the other systems stood in for. Report what differs.
+> **Status.** First version. On a real Mac (Apple silicon, Tailscale from Homebrew) it has been set up, started at
+> login, reached from a phone over Tailscale and given a task. Nothing here has run on a real Windows PC yet, and
+> removing it hasn't been tried on a real computer; the rest was tested on Linux with the other systems stood in
+> for. Report what differs.
 
 ## What this is, and what it is not
 
@@ -74,7 +76,8 @@ In Terminal, in the repository (`...` below stands for `.venv/bin/python deploy/
    Makes `~/Library/Application Support/coding-wand-console/` (the same parts as on Windows). Settings of an existing Bot
    in `~/.config/coding-wand/config.env` are taken over as on Windows.
 2. `... add-person --login YOU --role owner --root /Users/you/code` (the TOTP secret, once).
-3. `... start`, then `... status`.
+3. `... start`, then `... status`. (Until step 6 of "From the phone" is done, `status` names the `tailscale serve` command
+   to run; `page: answers` comes after it.)
 4. To have it start at every login: `deploy/console-desktop/install-agents.sh` (two LaunchAgents,
    `io.github.berider.coding-wand-console-service` and `…-bot`; `--uninstall` removes them). Keep your workspace roots out
    of Documents, Desktop and iCloud Drive ([docs/MACOS.md](../docs/MACOS.md) says why).
@@ -103,7 +106,7 @@ Do steps 1 to 4 before `setup`.
    - Windows: get the installer from <https://tailscale.com/download>, then right-click the Tailscale icon in the system
      tray and choose **Log in**.
    - macOS: get the app from the same page (Tailscale recommends its own package over the App Store's), then sign in
-     through it.
+     through it. Homebrew's command-line Tailscale works too; its commands that change something take `sudo`.
    - Linux: install it as <https://tailscale.com/download> says, then run `sudo tailscale up` and open the link it prints.
 2. **Settle the computer's name, for good.** The name becomes the address. If it changes later, the address stops working
    and every device has to be set up again. Open <https://console.tailscale.com/admin/machines>, find the computer, and
@@ -160,11 +163,23 @@ computer. Signing in to Wand is a separate matter from reaching it, and Tailscal
 - **The computer is asleep or switched off.** Nothing answers then. On Windows, set the sleep time to "Never" in the power
   settings. On a Mac the Bot holds off sleep while the lid is open.
 - **Tailscale is off on the phone**, or another VPN took its place, or the phone is signed in to another account.
-- **The phone works and the browser on the computer doesn't**: this computer uses a proxy. Add `*.ts.net` to its exceptions.
+- **The phone works and the browser on the computer doesn't**: this computer's own way to the name is broken, by a proxy
+  or by its DNS settings. `status` says which: where the name doesn't lead, its `page:` line asks the page at the
+  computer's own Tailscale address. A proxy has to leave `*.ts.net` alone altogether: no address of its own making for
+  those names, and no detour for the connection.
 
 **To undo it**: run the `serve` command of step 6 again with `off` in place of `8390` and with the port written out, so
-`tailscale serve --https=443 off` or `tailscale serve --https=8443 off` (on Linux with `sudo`). Anything else you serve
-stays. Don't use `tailscale serve reset`: it takes everything away.
+`tailscale serve --https=443 off` or `tailscale serve --https=8443 off` (with `sudo` where step 6 had it). Anything else
+you serve stays. Don't use `tailscale serve reset`: it takes everything away.
+
+**To remove Wand from the computer**: take away what starts it (`deploy/console-desktop/install-agents.sh --uninstall`
+on a Mac, `install-tasks.ps1 -Uninstall` on Windows; `... stop` where you started it by hand), give the address back as
+above, then delete the instance directory that `setup` made: the one `status` prints as `instance:` (unless you chose
+another: `~/Library/Application Support/coding-wand-console/`, `%LOCALAPPDATA%\coding-wand-console\`,
+`~/.local/share/coding-wand-console/`). It holds the logins and everything the
+page showed; the CLIs' own sessions aren't in it and stay. A Bot installed on its own, as [docs/MACOS.md](../docs/MACOS.md)
+or [docs/WINDOWS.md](../docs/WINDOWS.md) says, is another installation: its `~/.config/coding-wand/`, its own start-up
+entry and the repository stay as they are. Not tried on a real computer yet.
 
 **Without Tailscale**: a reverse proxy of your own or another VPN works if it gives the page HTTPS on the one name you give
 as `--origin`. On the computer itself, open that same name: the page answers for no other.
@@ -221,5 +236,5 @@ repository to offer from).
   proxy sets it itself.
 - **Over Tailscale, nothing has been tried yet**: whether an answer appears while it's being written, a 50 MB upload, a
   voice message, and what happens after the computer has slept.
-- The Antigravity hook group the Bot adds to `~/.gemini/config/hooks.json`, and removal in general: not covered
-  here yet.
+- Removing Wand leaves the Antigravity hook group the Bot added to `~/.gemini/config/hooks.json`: not covered here
+  yet.

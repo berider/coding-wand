@@ -902,7 +902,7 @@ def tailscale_status(layout: Layout, origin: str) -> None:
     if moved or not (unknown or ours):
         return
     print("page: ", end="", flush=True)
-    print(tailnet.ask(origin))
+    print(tailnet.ask(origin, state.addresses))
     if tailnet.proxy_in_the_way(origin):
         print("NOTE: this computer uses a proxy, and *.ts.net is not among its exceptions: a browser here may not open the "
               "address. The phone is not affected")

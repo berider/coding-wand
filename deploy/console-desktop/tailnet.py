@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import http.client
+import ipaddress
 import json
 import os
 import shutil
@@ -22,11 +23,13 @@ import sys
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 from urllib.parse import urlsplit
 
 READ_SECONDS = 15
 ADDRESS_SECONDS = 40
+DIRECT_SECONDS = 15
+TAILNET_RANGES = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 KEY_NOTICE_DAYS = 30
 MACHINES_PAGE = "https://console.tailscale.com/admin/machines"
 DNS_PAGE = "https://console.tailscale.com/admin/dns"
@@ -105,6 +108,7 @@ class State:
     expired: bool = False
     magic_dns: bool | None = None
     https: bool | None = None
+    addresses: tuple[str, ...] = ()
 
     @property
     def running(self) -> bool:
@@ -130,10 +134,12 @@ def state(program: Program, *, now: datetime | None = None) -> State:
             known = False
     tailnet = _dict(data.get("CurrentTailnet"))
     magic = tailnet.get("MagicDNSEnabled")
+    own_ips = own.get("TailscaleIPs")
     return State(backend=backend, name=name.rstrip(".").lower() if isinstance(name, str) else "", key_end=end,
                  key_known=known, expired=own.get("Expired") is True or (end is not None and end <= now),
                  magic_dns=magic if isinstance(magic, bool) else None,
-                 https=bool(data["CertDomains"]) if "CertDomains" in data else None)
+                 https=bool(data["CertDomains"]) if "CertDomains" in data else None,
+                 addresses=tuple(ip for ip in own_ips if isinstance(ip, str) and ip) if isinstance(own_ips, list) else ())
 
 
 def trouble(program: Program, now: State) -> str | None:
@@ -220,34 +226,89 @@ def _context() -> ssl.SSLContext:
     return context
 
 
-def ask(origin: str) -> str:
-    parts = urlsplit(origin)
-    connection = http.client.HTTPSConnection(parts.hostname or "", parts.port or 443, timeout=ADDRESS_SECONDS,
-                                             context=_context())
+class At(http.client.HTTPSConnection):
+
+    def __init__(self, host: str, port: int, address: str, *, timeout: float, context: ssl.SSLContext) -> None:
+        super().__init__(host, port, timeout=timeout, context=context)
+        self.address, self.context = address, context
+
+    def connect(self) -> None:
+        plain = socket.create_connection((self.address, self.port), self.timeout)
+        try:
+            self.sock = self.context.wrap_socket(plain, server_hostname=self.host)
+        except BaseException:
+            plain.close()
+            raise
+
+
+def _one(connection: Any, seconds: int = ADDRESS_SECONDS) -> tuple[bool, str, BaseException | None]:
     try:
         connection.request("GET", "/", headers={"User-Agent": "coding-wand-status"})
         code = connection.getresponse().status
-    except socket.gaierror:
-        return ("this computer cannot find the name. Switch on \"Use Tailscale DNS settings\" in Tailscale's settings here "
-                "(it is off after `--accept-dns=false`). The phone may still open the address: try it there")
+    except socket.gaierror as exc:
+        return False, ("this computer cannot find the name. Switch on \"Use Tailscale DNS settings\" in Tailscale's settings "
+                       "here (it is off after `--accept-dns=false`). The phone may still open the address: try it there"), exc
     except ssl.SSLCertVerificationError as exc:
-        return (f"its certificate is not accepted here ({exc.verify_message or 'no reason given'}). Open the address in a "
-                "browser. If the browser warns too, wait a few minutes and run `status` again: Tailscale renews "
-                "certificates by itself")
-    except ssl.SSLError:
-        return (f"no certificate yet. Check that HTTPS is switched on ({DNS_PAGE}), wait a minute and run `status` again")
-    except TimeoutError:
-        return (f"no answer within {ADDRESS_SECONDS} seconds. The first certificate takes about half a minute: run "
-                "`status` once more")
+        return True, (f"its certificate is not accepted here ({exc.verify_message or 'no reason given'}). Open the address "
+                      "in a browser. If the browser warns too, wait a few minutes and run `status` again: Tailscale renews "
+                      "certificates by itself"), exc
+    except ssl.SSLError as exc:
+        return False, (f"no certificate yet. Check that HTTPS is switched on ({DNS_PAGE}), wait a minute and run `status` "
+                       "again"), exc
+    except TimeoutError as exc:
+        return False, (f"no answer within {seconds} seconds. The first certificate takes about half a minute: run "
+                       "`status` once more"), exc
     except (OSError, http.client.HTTPException) as exc:
-        return f"no answer ({type(exc).__name__}). Look at the lines above"
+        return False, f"no answer ({type(exc).__name__}). Look at the lines above", exc
     finally:
         connection.close()
     if code == 200:
-        return "answers"
+        return True, "answers", None
     if code == 502:
-        return "Tailscale answers, but Wand behind it does not. Run `start`"
-    return f"answers with status {code}, not with Wand's page"
+        return True, "Tailscale answers, but Wand behind it does not. Run `start`", None
+    return True, f"answers with status {code}, not with Wand's page", None
+
+
+def _of_the_tailnet(address: str, own: Sequence[str]) -> bool:
+    if address in own:
+        return True
+    try:
+        ip = ipaddress.ip_address(address.partition("%")[0])
+    except ValueError:
+        return False
+    return any(ip in network for network in TAILNET_RANGES)
+
+
+def _not_by_name(host: str, port: int, own: Sequence[str], broke: BaseException | None) -> str | None:
+    if isinstance(broke, socket.gaierror):
+        return ("it cannot find the name. Switch on \"Use Tailscale DNS settings\" in Tailscale's settings here (it is off "
+                "after `--accept-dns=false`)")
+    try:
+        found = sorted({str(info[4][0]) for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)})
+    except OSError:
+        return None
+    if found and not any(_of_the_tailnet(address, own) for address in found):
+        return (f"here the name leads to {found[0]}, which is not a Tailscale address (a proxy or a DNS setting of this "
+                "computer answers for the name). Have it leave `ts.net` names alone")
+    return None
+
+
+def ask(origin: str, addresses: Sequence[str] = ()) -> str:
+    parts = urlsplit(origin)
+    host, port = parts.hostname or "", parts.port or 443
+    heard, sentence, broke = _one(http.client.HTTPSConnection(host, port, timeout=ADDRESS_SECONDS, context=_context()))
+    if heard or not addresses:
+        return sentence
+    why = _not_by_name(host, port, addresses, broke)
+    if why is None:
+        return sentence
+    address = next((a for a in addresses if ":" not in a), addresses[0])
+    _, direct, _ = _one(At(host, port, address, timeout=DIRECT_SECONDS, context=_context()), DIRECT_SECONDS)
+    if direct == "answers":
+        return (f"answers. That was asked at this computer's own Tailscale address, because by its name this computer does "
+                f"not reach it: {why}. A phone or another computer is not affected; a browser on this computer won't open "
+                "the address until then")
+    return f"{direct} (asked at this computer's own Tailscale address; by its name this computer does not reach it: {why})"
 
 
 def proxy_in_the_way(origin: str) -> bool:

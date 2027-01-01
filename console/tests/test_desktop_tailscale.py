@@ -5,11 +5,16 @@ import contextlib
 import http.client
 import io
 import json
+import http.server
 import os
+import shutil
 import socket
 import ssl
 import stat
+import subprocess
 import sys
+import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,6 +25,7 @@ from tests.test_desktop_program import Base, desktop, run
 tailnet = desktop.tailnet
 
 NAME = "hazel-pc.tail0f0f.ts.net"
+OWN = ("fd7a:115c:a1e0::6a", "100.101.102.103")
 WIN = r"C:\Program Files\Tailscale\tailscale.exe"
 FAKE = """#!{python}
 import json, os, sys, time
@@ -40,7 +46,7 @@ def days(number: float) -> str:
 
 
 def status(backend: str = "Running", name: str = NAME, **more: object) -> dict:
-    own = {"HostName": name.split(".")[0], "DNSName": f"{name}." if name else "", "Online": True}
+    own = {"HostName": name.split(".")[0], "DNSName": f"{name}." if name else "", "Online": True, "TailscaleIPs": list(OWN)}
     own.update({key: value for key, value in more.items() if key in ("KeyExpiry", "Expired")})
     return {"Version": "1.102.3", "BackendState": backend, "Self": own, "CertDomains": more.get("certs", [name]),
             "CurrentTailnet": {"Name": "made up", "MagicDNSSuffix": "tail0f0f.ts.net",
@@ -70,12 +76,12 @@ class WithTailscale(Base):
         path.chmod(path.stat().st_mode | stat.S_IXUSR)
         self.there(self.system)
         self.answers(status(), {})
-        for name, value in (("ask", lambda origin: self.asked_page.append(origin) or "answers"),
+        for name, value in (("ask", lambda origin, addresses=(): self.asked_page.append((origin, addresses)) or "answers"),
                             ("proxy_in_the_way", lambda origin: False)):
             patch = mock.patch.object(tailnet, name, value)
             patch.start()
             self.addCleanup(patch.stop)
-        self.asked_page: list[str] = []
+        self.asked_page: list[tuple[str, tuple[str, ...]]] = []
 
     def there(self, system: str) -> None:
         real = {"win32": lambda: FIND(system="win32", env={"ProgramFiles": r"C:\Program Files"},
@@ -271,7 +277,7 @@ class Status(WithTailscale):
                          f"serve: leads to Wand ({OURS})", "public: no", "key: good until ", "page: answers",
                          absent=("NOTE", "PUBLIC", "Run"))
         self.assertLess(said.index("logs:"), said.index("address:"))
-        self.assertEqual(self.asked_page, [f"https://{NAME}"])
+        self.assertEqual(self.asked_page, [(f"https://{NAME}", OWN)])
 
     def test_an_address_elsewhere_has_no_such_lines(self) -> None:
         self.layout.config.write_text(json.dumps({**self.config(), "public_origin": "https://wand.example.test"}))
@@ -399,11 +405,151 @@ class Asking(unittest.TestCase):
             with self.subTest(wanted=wanted):
                 self.assertIn(wanted, self.said(error, code))
 
+    def twice(self, by_name: Exception, direct: Exception | None = None, code: int = 200,
+              leads_to: tuple[str, ...] | None = ("198.18.0.81",)) -> str:
+        made: list[tuple] = []
+
+        class ByName:
+            def __init__(self, host, port, *, timeout, context) -> None:
+                made.append(("name", host, port, timeout))
+
+            def request(self, *_: object, **__: object) -> None:
+                raise by_name
+
+            def close(self) -> None:
+                pass
+
+        class Direct:
+            def __init__(self, host, port, address, *, timeout, context) -> None:
+                made.append(("direct", host, port, address, timeout, context.verify_mode, context.check_hostname))
+
+            def request(self, *_: object, **__: object) -> None:
+                if direct is not None:
+                    raise direct
+
+            def getresponse(self):
+                return mock.Mock(status=code)
+
+            def close(self) -> None:
+                pass
+
+        def getaddrinfo(host, port, **_: object):
+            if leads_to is None:
+                raise socket.gaierror(-2, "unknown")
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port)) for address in leads_to]
+        with mock.patch.object(http.client, "HTTPSConnection", ByName), mock.patch.object(tailnet, "At", Direct), \
+                mock.patch.object(socket, "getaddrinfo", getaddrinfo):
+            text = tailnet.ask(f"https://{NAME}:8443", OWN)
+        self.made = made
+        return text
+
+    def test_the_page_is_good_and_this_computer_does_not_reach_it_by_its_name(self) -> None:
+        text = self.twice(ssl.SSLEOFError(8, "EOF occurred in violation of protocol"))
+        for wanted in ("answers. That was asked at this computer's own Tailscale address",
+                       "here the name leads to 198.18.0.81, which is not a Tailscale address",
+                       "Have it leave `ts.net` names alone", "A phone or another computer is not affected"):
+            self.assertIn(wanted, text)
+        self.assertNotIn("certificate", text)
+        self.assertIn("(a proxy or a DNS setting of this computer answers for the name)", text)
+        self.assertEqual(self.made, [("name", NAME, 8443, 40),
+                                     ("direct", NAME, 8443, "100.101.102.103", 15, ssl.CERT_REQUIRED, True)])
+        text = self.twice(socket.gaierror(-2, "unknown"), leads_to=None)
+        self.assertIn("answers. That was asked", text)
+        self.assertIn("it cannot find the name. Switch on \"Use Tailscale DNS settings\"", text)
+        self.assertNotIn("leads to", text)
+
+    def test_what_is_found_at_its_own_address_is_what_is_said_of_the_page(self) -> None:
+        for wanted, direct, code in (
+                ("Tailscale answers, but Wand behind it does not. Run `start` (asked at this computer's own", None, 502),
+                ("answers with status 404, not with Wand's page (asked at", None, 404),
+                ("no certificate yet. Check that HTTPS is switched on", ssl.SSLError(1, "tlsv1 alert internal error"), 0),
+                ("no answer (ConnectionRefusedError). Look at the lines above (asked at", ConnectionRefusedError(111, "no"), 0),
+                ("no answer within 15 seconds.", TimeoutError("timed out"), 0)):
+            with self.subTest(wanted=wanted):
+                text = self.twice(ssl.SSLEOFError(8, "EOF occurred in violation of protocol"), direct, code)
+                self.assertTrue(text.startswith(wanted), text)
+                self.assertIn("by its name this computer does not reach it: here the name leads to 198.18.0.81", text)
+                self.assertNotIn("not affected", text)
+        refused = ssl.SSLCertVerificationError(1, "bad")
+        refused.verify_message = "certificate has expired"
+        self.assertIn("its certificate is not accepted here (certificate has expired)",
+                      self.twice(ssl.SSLEOFError(8, "EOF"), refused))
+
+    def test_nothing_known_against_the_name_leaves_what_its_request_said(self) -> None:
+        for broke, wanted in ((TimeoutError("timed out"), "no answer within 40 seconds. The first certificate takes"),
+                              (ssl.SSLError(1, "tlsv1 alert internal error"), "no certificate yet. Check that HTTPS"),
+                              (ConnectionResetError(104, "reset"), "no answer (ConnectionResetError). Look at the lines")):
+            with self.subTest(broke=type(broke).__name__):
+                text = self.twice(broke, leads_to=("100.101.102.103", "fd7a:115c:a1e0::6a"))
+                self.assertTrue(text.startswith(wanted), text)
+                self.assertNotIn("own Tailscale address", text)
+                self.assertEqual(self.made, [("name", NAME, 8443, 40)])
+        with mock.patch.object(tailnet, "_not_by_name", lambda *args: None):
+            self.assertTrue(self.twice(ssl.SSLError(1, "x")).startswith("no certificate yet"))
+
     def test_a_proxy_of_this_computer(self) -> None:
         for env, wanted in (({}, False), ({"https_proxy": "http://127.0.0.1:1"}, True),
                             ({"https_proxy": "http://127.0.0.1:1", "no_proxy": ".ts.net"}, False)):
             with self.subTest(env=env), mock.patch.dict(os.environ, env, clear=True):
                 self.assertIs(tailnet.proxy_in_the_way(f"https://{NAME}"), wanted)
+
+
+@unittest.skipUnless(shutil.which("openssl"), "no openssl to make a certificate with")
+class StraightAtAnAddress(unittest.TestCase):
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.cert, key = Path(folder.name) / "cert.pem", Path(folder.name) / "key.pem"
+        made = subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", f"/CN={NAME}",
+             "-addext", f"subjectAltName=DNS:{NAME}", "-keyout", str(key), "-out", str(self.cert)],
+            capture_output=True, text=True, timeout=120)
+        if made.returncode != 0:
+            self.skipTest("openssl made no certificate")
+        asked = self.asked = []
+
+        class Page(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                asked.append((self.headers.get("Host"), self.path))
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args: object) -> None:
+                pass
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+        self.server.handle_error = lambda *args: None
+        served = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        served.load_cert_chain(self.cert, key)
+        self.server.socket = served.wrap_socket(self.server.socket, server_side=True)
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.port = self.server.server_address[1]
+
+    def trusting(self) -> ssl.SSLContext:
+        context = ssl.create_default_context()
+        context.load_verify_locations(self.cert)
+        return context
+
+    def test_the_page_answers_as_the_name_and_the_certificate_is_the_names(self) -> None:
+        def lookup(host, port, *rest: object, **more: object):
+            if host != "127.0.0.1":
+                raise socket.gaierror(-2, "unknown")
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (host, port))]
+        with mock.patch.object(tailnet, "_context", self.trusting), mock.patch.object(socket, "getaddrinfo", lookup):
+            text = tailnet.ask(f"https://{NAME}:{self.port}", ("127.0.0.1",))
+        self.assertTrue(text.startswith("answers. That was asked at this computer's own Tailscale address"), text)
+        self.assertIn("it cannot find the name", text)
+        self.assertEqual(self.asked, [(f"{NAME}:{self.port}", "/")])
+
+    def test_a_certificate_for_another_name_is_not_taken(self) -> None:
+        heard, sentence, broke = tailnet._one(tailnet.At("other-pc.tail0f0f.ts.net", self.port, "127.0.0.1", timeout=10,
+                                                         context=self.trusting()))
+        self.assertIsInstance(broke, ssl.SSLCertVerificationError)
+        self.assertEqual((heard, self.asked), (True, []))
+        self.assertIn("its certificate is not accepted here", sentence)
 
 
 class TheHeader(WithTailscale):

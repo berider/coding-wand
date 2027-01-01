@@ -1,7 +1,7 @@
 # macOS
 
 > **中文摘要**：把 Bot 装在一台 Mac 上，接进一个架在别处的「我的魔杖」（[CONSOLE.md](CONSOLE.md)）。接上以后，在网页里新建对话时可以选这台 Mac。Bot 在 Mac 上原生运行，由 launchd 托管（登录后自动启动，`/restart`、`/upgrade` 后自己回来）。
-> 代码和安装脚本是在 Linux 上按 Apple 的手册页和各 CLI 的文档写的，**还没有在真实的 Mac 上跑过**，当 beta 看待。
+> 在真实的 Mac（Apple 芯片）上跑过：下文的安装、`check`、`probe`、`listen`、从别处的魔杖发来的一个 Codex 任务、由 launchd 启动 Bot。**还没试过**：Bot 下面的 Claude Code 和 Antigravity、`/restart`、`/upgrade`、睡眠与唤醒、注销再登录、离线测试。当 beta 看待。
 > 想把魔杖整个装在这台 Mac 上、不要服务器：见 [console/DESKTOP.md](../console/DESKTOP.md)。
 > Mac 上和 Linux 不一样的几件事（登录在钥匙串里、系统对文件夹和本地网络的授权、睡眠）见下文英文。
 > **注意**：Mac 上没有任何东西限制 agent——它以你的身份运行，能做你能做的一切、读你能读的一切（包括密钥），联网也不受限。要有边界就另建一个 macOS 用户，代价是它只在那个用户登录着时运行。见下文 "No outer fence"。
@@ -11,9 +11,11 @@ on you can choose this Mac when you start a chat, and the agents work here. The 
 Nothing connects in, so it works behind any router. The Bot runs natively, next to the native CLIs, as a LaunchAgent of the
 logged-in user.
 
-**None of this has been run on a real Mac yet.** It was written on Linux from Apple's manual pages and the CLIs' own
-documentation. The parts whose logic doesn't depend on macOS have tests that run on Linux. Treat it as a beta. If you're
-the first to run it, the last section says what we'd like to hear back.
+**Run on a real Mac so far** (Apple silicon): the install below, `check`, `probe`, `listen`, a Codex task sent from a
+console elsewhere, and the Bot started by its LaunchAgent. **Not yet**: Claude Code and Antigravity under the Bot,
+`/restart` and `/upgrade`, sleep and wake, logging out and in, and the offline tests. The page was written on Linux from
+Apple's manual pages and the CLIs' own documentation, and the parts whose logic doesn't depend on macOS have tests that
+run on Linux. Treat it as a beta. The last section says what we'd like to hear back.
 
 This page is for the coding agent that does the install. It says what's particular to this Bot on a Mac. Install
 Homebrew, Python and the CLIs the way that suits the machine. (Carrying the key file over is for a person, not for the
