@@ -23,6 +23,8 @@ everything before is one machine:
                                            id, name, the person's root there and its directories
     {"op": "machine_stop_bot"} / "machine_start_bot"
     {"op": "machine_remove"}               `remove-machine`
+    {"op": "notice", "topic": …, "text": …}  a message with machine 1's Bot's key into a topic that is no
+                                           conversation: a notice
     {"op": "reached", "text": …}           whether the text reached machine 1's fake CLIs ("here") and
                                            machine 2's ("there")
 
@@ -38,6 +40,8 @@ in through it as it would through nginx.
 from __future__ import annotations
 
 import argparse
+import base64
+import configparser
 import http.client
 import json
 import re
@@ -46,6 +50,7 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlencode, urlsplit
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -61,6 +66,25 @@ _NOT_RETURNED = ("connection", "keep-alive", "transfer-encoding")
 
 
 MACHINES_PREFIX = ("/api/v1/",)
+
+
+def post_as_the_bot(keyfile: Path, topic: str, text: str) -> None:
+    settings = configparser.ConfigParser(interpolation=None)
+    settings.read(keyfile, encoding="utf-8")
+    api = settings["api"]
+    site = urlsplit(api["site"])
+    connection = http.client.HTTPConnection(site.hostname, site.port, timeout=30)
+    try:
+        connection.request(
+            "POST", "/api/v1/messages", body=urlencode({"type": "stream", "to": "1", "topic": topic, "content": text}),
+            headers={"Authorization": "Basic " + base64.b64encode(f"{api['email']}:{api['key']}".encode()).decode(),
+                     "Content-Type": "application/x-www-form-urlencoded"})
+        answer = connection.getresponse()
+        said = answer.read(2000).decode("utf-8", "replace")
+    finally:
+        connection.close()
+    if answer.status != 200:
+        raise PairError(f"the Bot's listener did not take the message: HTTP {answer.status} {said[:200]}")
 
 
 def passes(path: str) -> bool:
@@ -237,6 +261,9 @@ def main(argv: list[str] | None = None) -> int:
                 if command["op"] == "reached":
                     text = str(command["text"])
                     answer = {"here": reached(pair.home, text), "there": bool(others) and reached(others[0].home, text)}
+                elif command["op"] == "notice":
+                    post_as_the_bot(pair.bot_dir / "keyfile", str(command["topic"]), str(command["text"]))
+                    answer = {}
                 else:
                     answer = operations[command["op"]]() or {}
                 say({"id": asked, "ok": True, **answer})

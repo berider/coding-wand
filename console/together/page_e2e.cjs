@@ -1154,7 +1154,9 @@ async function main() {
 
     await step('second step, the Bot\'s notices: what the Bot says outside any conversation arrives in a conversation of its own, marked, with a line instead of the input', async function () {
       await openConv(page, FIRST);
-      await send(page, '/bot fork 分出去的话题');
+
+
+      await stack.rpc('notice', { topic: '分出去的话题', text: '脚本报的一件事' });
       await row(page, '通知').waitFor({ state: 'attached' });
       await backToList(page);
       assert.strictEqual(await row(page, '通知').locator('.mark').innerText(), '通');
