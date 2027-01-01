@@ -101,7 +101,7 @@ Known gaps on Windows:
   offered as on Linux. Not yet tried on a real PC.
   - Each has a `.cmd` of its name beside it in the Bot's `bin` directory, which PowerShell and `cmd` find, and the
     shell wrapper for Git Bash (Claude Code's shell). The `.cmd` is ASCII and takes the Bot's Python and the commands'
-    folder from the turn's environment (`ZCB_PYTHON`, `ZCB_COMMANDS_DIR`), so a user name in Chinese doesn't break it.
+    folder from the turn's environment, so a user name in Chinese doesn't break it.
   - PowerShell has no `<<'EOF'`: several lines go through a pipe, `@'` … `'@ | agent-say` (CRLF and a BOM are taken
     care of). In Windows PowerShell 5.1 run `$OutputEncoding = [Text.UTF8Encoding]::new()` first, or Chinese arrives
     as `?`.

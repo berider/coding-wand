@@ -50,5 +50,5 @@ def due(*, clock: float | None = None) -> tuple[int, int] | None:
         from . import send_spool
         sent = send_spool.prune(SEND_ROOT, SEND_DAYS)
         if sent:
-            log.info("zcb-send: %d sent snapshot(s) older than %d days removed", sent, SEND_DAYS)
+            log.info("agent-send: %d sent snapshot(s) older than %d days removed", sent, SEND_DAYS)
     return removed, size

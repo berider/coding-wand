@@ -505,7 +505,7 @@ class TurnExecutor:
             try:
                 handed = self._start_usage_answer(ask)
             except Exception:
-                log.exception("zcb-usage question %s could not be taken up", ask)
+                log.exception("agent-usage question %s could not be taken up", ask)
             finally:
                 if not handed:
                     self._usage_slots.release()
@@ -519,7 +519,7 @@ class TurnExecutor:
         try:
             session = self.state.get_session(taken.parent.name)
             if session is None:
-                log.warning("zcb-usage question %s dropped: no such session", taken)
+                log.warning("agent-usage question %s dropped: no such session", taken)
                 usage_spool.drop(taken)
                 return False
             threading.Thread(
@@ -549,11 +549,11 @@ class TurnExecutor:
                     try:
                         text = self.usage_answer()
                     except Exception as exc:
-                        log.exception("zcb-usage question %s could not be answered", taken)
+                        log.exception("agent-usage question %s could not be answered", taken)
                         text = tr('查额度时出错：{name}: {exc}', name=type(exc).__name__, exc=exc)[:500]
             usage_spool.answer(taken, text)
         except Exception:
-            log.exception("zcb-usage question %s was not answered", taken)
+            log.exception("agent-usage question %s was not answered", taken)
             usage_spool.drop(taken)
 
     SAYS_AT_ONCE = 8
@@ -570,7 +570,7 @@ class TurnExecutor:
             try:
                 handed = self._start_say(request)
             except Exception:
-                log.exception("zcb-say text %s could not be taken up", request)
+                log.exception("agent-say text %s could not be taken up", request)
             finally:
                 if not handed:
                     self._say_slots.release()
@@ -608,7 +608,7 @@ class TurnExecutor:
                                else tr("没有读到要说的话，什么都没发。") if text is None
                                else tr("`agent-say` 只在这个会话的任务进行中能用；这段话没有发出去。"))
         except Exception as exc:
-            log.exception("zcb-say text %s could not be passed on", taken)
+            log.exception("agent-say text %s could not be passed on", taken)
             refusal = self._say_failure(taken, exc)
         self._tell_say(taken, refusal)
 
@@ -626,7 +626,7 @@ class TurnExecutor:
         try:
             say_spool.answer(taken, refusal)
         except OSError:
-            log.exception("zcb-say text %s: the command could not be told", taken)
+            log.exception("agent-say text %s: the command could not be told", taken)
 
     def deliver_sends(self) -> int:
         if self.send_root is None or self.send_bin is None:
@@ -640,7 +640,7 @@ class TurnExecutor:
                     files = [item for item in data.get("files") or () if isinstance(item, dict)]
                     refused = self._send_refusal(manifest, data, session, files)
                     if refused:
-                        log.warning("zcb-send manifest %s not sent: %s", manifest, refused)
+                        log.warning("agent-send manifest %s not sent: %s", manifest, refused)
                         send_spool.mark(manifest, send_spool.ORPHAN)
                         continue
                     assert session is not None
@@ -666,7 +666,7 @@ class TurnExecutor:
                     send_spool.mark(manifest, send_spool.QUEUED)
                     queued += 1
                 except Exception:
-                    log.exception("zcb-send manifest %s could not be queued", manifest)
+                    log.exception("agent-send manifest %s could not be queued", manifest)
                     try:
                         send_spool.mark(manifest, send_spool.ORPHAN)
                     except OSError:
@@ -700,18 +700,18 @@ class TurnExecutor:
             try:
                 session = self.state.get_session(taken.parent.name)
                 if session is None:
-                    log.warning("zcb-work request %s dropped: no such session", taken)
+                    log.warning("agent-work request %s dropped: no such session", taken)
                     work_spool.drop(taken)
                     continue
                 with i18n.use(self.state.session_language(session)):
                     try:
                         done, text = self.workers.request(session, data, live=self._tell_live(session))
                     except Exception as exc:
-                        log.exception("zcb-work request %s could not be handled", taken)
+                        log.exception("agent-work request %s could not be handled", taken)
                         text = tr("Bot 处理这条请求时出错，可能没有做成：{name}: {exc}", name=type(exc).__name__, exc=exc)[:500]
                 work_spool.answer(taken, done, text)
             except Exception:
-                log.exception("zcb-work request %s was not answered", taken)
+                log.exception("agent-work request %s was not answered", taken)
                 work_spool.drop(taken)
 
     TELL_REQUESTS_AT_ONCE = 20
@@ -739,18 +739,18 @@ class TurnExecutor:
             try:
                 session = self.state.get_session(taken.parent.name)
                 if session is None:
-                    log.warning("zcb-tell request %s dropped: no such session", taken)
+                    log.warning("agent-tell request %s dropped: no such session", taken)
                     tell_spool.drop(taken)
                     continue
                 with i18n.use(self.state.session_language(session)):
                     try:
                         done, text = self.tells.request(session, data, live=self._tell_live(session))
                     except Exception as exc:
-                        log.exception("zcb-tell request %s could not be handled", taken)
+                        log.exception("agent-tell request %s could not be handled", taken)
                         text = tr("Bot 处理这条请求时出错，可能没有提出：{name}: {exc}", name=type(exc).__name__, exc=exc)[:500]
                 tell_spool.answer(taken, done, text)
             except Exception:
-                log.exception("zcb-tell request %s was not answered", taken)
+                log.exception("agent-tell request %s was not answered", taken)
                 tell_spool.drop(taken)
 
     BOARD_REQUESTS_AT_ONCE = 20
@@ -2065,7 +2065,7 @@ class TurnExecutor:
         except workers_module.RegisterUnreadable:
             pass
         except Exception:
-            log.exception("zcb-work: turn %s of a worker was not noted", turn_id)
+            log.exception("agent-work: turn %s of a worker was not noted", turn_id)
 
     def _record_held(
         self,

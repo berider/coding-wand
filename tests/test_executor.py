@@ -4986,7 +4986,7 @@ class ExecutorTests(unittest.TestCase):
             step.join(20)
         self.assertEqual(cycle, [self.executor.USAGE_ANSWERS_AT_ONCE], "the loop's step waited for the read, or stopped at the bad question")
         self.assertEqual(self.executor.USAGE_ANSWERS_AT_ONCE, 4)
-        self.assertIn("zcb-usage question", logged.output[0])
+        self.assertIn("agent-usage question", logged.output[0])
         self.assertIn("a-bad", logged.output[0])
         self.assertTrue(reading.wait(30))
         left = sorted(path.name for path in spool.iterdir() if "usage" in path.suffix)

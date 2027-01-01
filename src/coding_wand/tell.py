@@ -299,13 +299,13 @@ class Tells:
         try:
             message_id = int(self.transport.send(stream_id=stream_id, topic=topic, content=self.card_text(record)))
         except Exception as exc:
-            log.warning("zcb-tell: the card of proposal %s could not be posted: %s", record["number"], exc)
+            log.warning("agent-tell: the card of proposal %s could not be posted: %s", record["number"], exc)
             return False, tr("Bot 现在发不出卡片（{error}），没有提出；稍后再试。", error=f"{type(exc).__name__}: {exc}"[:200])
         record["card"] = {"stream_id": stream_id, "topic": topic, "message_id": message_id}
         try:
             self.proposals.save(record)
         except Exception as exc:
-            log.exception("zcb-tell: proposal %s could not be written", record["number"])
+            log.exception("agent-tell: proposal %s could not be written", record["number"])
             self._edit(record, self.card_text({**record, "state": FAILED, "note": tr("Bot 没能记下这一条")}))
             return False, tr("Bot 没能记下这一条（{error}），没有提出。", error=f"{type(exc).__name__}: {exc}"[:200])
         return True, tr("已提出，编号 {number}：用户同意后才会发给「{name}」。不用等，接着做你的事；用户不同意、或 {hours} 小时没有处理，就不发。",
@@ -353,11 +353,11 @@ class Tells:
             self.transport.edit(message_id=int(card["message_id"]), content=content)
             return None
         except Exception as exc:
-            log.info("zcb-tell: the card of proposal %s could not be edited (%s); posting it again", record.get("number"), exc)
+            log.info("agent-tell: the card of proposal %s could not be edited (%s); posting it again", record.get("number"), exc)
         try:
             return int(self.transport.send(stream_id=int(card["stream_id"]), topic=str(card["topic"]), content=content))
         except Exception:
-            log.exception("zcb-tell: nor could the card of proposal %s be posted again", record.get("number"))
+            log.exception("agent-tell: nor could the card of proposal %s be posted again", record.get("number"))
             return None
 
     @staticmethod
@@ -460,7 +460,7 @@ class Tells:
                     self._perform(refusal)
                 raise NotTaken(tr("「{name}」没有收下这条消息", name=record["to_name"]))
         except Exception as exc:
-            log.exception("zcb-tell: proposal %s was not delivered", number)
+            log.exception("agent-tell: proposal %s was not delivered", number)
             note = str(exc) if isinstance(exc, NotTaken) else f"{type(exc).__name__}: {exc}"[:300]
             if message_id is not None:
                 self._retract(target, message_id, card, note)
@@ -478,14 +478,14 @@ class Tells:
             assert self.perform is not None
             self.perform(action)
         except Exception:
-            log.exception("zcb-tell: %s for a delivered message failed", type(action).__name__)
+            log.exception("agent-tell: %s for a delivered message failed", type(action).__name__)
 
     def _retract(self, target: Mapping[str, Any], message_id: int, card: str, note: str) -> None:
         try:
             with i18n.use(self.state.session_language(target)):
                 self.transport.edit(message_id=message_id, content=card + "\n\n" + tr("*⚠️ 没有送到这个会话：{error}*", error=note))
         except Exception:
-            log.exception("zcb-tell: the card of an undelivered message could not be corrected")
+            log.exception("agent-tell: the card of an undelivered message could not be corrected")
 
 
     def sweep(self) -> int:

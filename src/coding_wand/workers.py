@@ -420,7 +420,7 @@ class Workers:
         try:
             ids = self.transport.send_text(stream_id=stream_id, topic=topic, content=intro)
         except Exception as exc:
-            log.exception("zcb-work: worker %s of session %s was not started: no card in channel %s", number, session["id"], stream_id)
+            log.exception("agent-work: worker %s of session %s was not started: no card in channel %s", number, session["id"], stream_id)
             error = f"{type(exc).__name__}: {exc}"[:300]
             if stream_id != int(session["stream_id"]):
                 return False, tr("没有派出：worker 的话题要开在机主设的 worker 频道（id {stream}，`WAND_WORKER_STREAM_ID`）里，"
@@ -445,7 +445,7 @@ class Workers:
             self.publish(record)
             self._hand(created, tr("📄 Bot 交给这个 worker 的第一条消息："), frame)
         except Exception as exc:
-            log.exception("zcb-work: worker %s of session %s was not started", number, session["id"])
+            log.exception("agent-work: worker %s of session %s was not started", number, session["id"])
             note = str(exc) if isinstance(exc, NotTaken) else f"{type(exc).__name__}: {exc}"[:300]
             if created is not None:
                 try:
@@ -476,7 +476,7 @@ class Workers:
             assert self.perform is not None
             self.perform(action)
         except Exception:
-            log.exception("zcb-work: %s for a worker's message failed", type(action).__name__)
+            log.exception("agent-work: %s for a worker's message failed", type(action).__name__)
 
     def _send(self, session: Mapping[str, Any], record: Mapping[str, Any], data: Mapping[str, Any]) -> tuple[bool, str]:
         number = int(record["number"])
@@ -494,7 +494,7 @@ class Workers:
             self.publish(self.register.update(str(record["session"]), state=RUNNING, reason=None, updated_at=time.time()) or record)
             self._hand(worker_session, tr("📄 会话「{asker}」的 agent 给这个 worker 的又一份指示：", asker=str(record.get("asker_name") or "")), frame)
         except Exception as exc:
-            log.exception("zcb-work: nothing was sent to worker %s of session %s", number, session["id"])
+            log.exception("agent-work: nothing was sent to worker %s of session %s", number, session["id"])
             self.reconcile(settle=0.0)
             return False, tr("没有送出：{error}", error=str(exc) if isinstance(exc, NotTaken) else f"{type(exc).__name__}: {exc}"[:300])
         return True, tr("已把 `{file}` 交给 worker {number}（它在忙就排在后面，账号按机主现在指定的 `{label}`）。等它：`agent-work wait {number}`。",
@@ -540,7 +540,7 @@ class Workers:
             return
         status = {key: record.get(key) for key in ("number", "name", "state", "account", "reason", "report", "last_text", "updated_at")}
         if not work_spool.write_status(root, str(record["asker"]), status):
-            log.warning("zcb-work: the status of worker %s of session %s was not written", record.get("number"), record.get("asker"))
+            log.warning("agent-work: the status of worker %s of session %s was not written", record.get("number"), record.get("asker"))
 
     def _ended(self, session_id: str, state: str, **fields: Any) -> dict[str, Any] | None:
         before = self.register.of_session(session_id) or {}
@@ -567,7 +567,7 @@ class Workers:
                                      worker_stream=(worker or {}).get("stream_id")) if asker and worker else None)
             self.transport.edit(message_id=int(record["card"]), content=content)
         except Exception as exc:
-            log.warning("zcb-work: the card of worker %s of session %s was not updated: %s", record.get("number"), record.get("asker"), exc)
+            log.warning("agent-work: the card of worker %s of session %s was not updated: %s", record.get("number"), record.get("asker"), exc)
 
     def turn_started(self, session_id: str, account: str | None) -> None:
         record = self.register.of_session(session_id)
@@ -625,7 +625,7 @@ class Workers:
         try:
             self.transport.send_text(stream_id=int(asker["stream_id"]), topic=str(asker["current_topic"]), content=text)
         except Exception:
-            log.exception("zcb-work: the notice for worker %s of session %s was not posted", record.get("number"), record.get("asker"))
+            log.exception("agent-work: the notice for worker %s of session %s was not posted", record.get("number"), record.get("asker"))
 
     def reconcile(self, *, settle: float = SETTLE_SECONDS) -> int:
         changed = 0
