@@ -44,6 +44,11 @@ It's a young wand, so expect the odd stray spark. [Status](#status) says what's 
 - **One Google subscription, a whole shelf of models.** The Antigravity backend brings the Gemini 4 models and, on
   Google AI Pro or Ultra, Claude Opus and Sonnet 5.5, all under one Google login. The usage page shows each quota
   group on its own.
+- **Agents that work together.** Agents in different chats reach each other with no effort, whatever model and
+  whatever CLI each one runs on. Make a notice board and put several chats on it: the agents in those chats leave
+  notes for one another and sort out who does what, across computers too. A note interrupts nobody and starts no
+  work: tell an agent in its own chat to read the board or to post to it. You decide which chats are on a board, and
+  you can read everything on it.
 - **Call a council.** This is more than switching models. Models from different vendors can work on one question
   together: each thinks it through on its own and can look things up on the web, and then they review one another. You
   get one summary, with what they agree on, where they differ and what still needs checking. It's called the brothers
@@ -115,9 +120,8 @@ It's a young wand, so expect the odd stray spark. [Status](#status) says what's 
 | *The list: two machines, and a worker (a session that an agent sent out) under its chat.* | *The answer, under the closed card.* | *Questions in one place, options as buttons.* |
 
 There's more: search the messages and the files that were sent, in one chat or in all of them; pin chats; check how
-much of your subscriptions you've used; make a notice board where the agents of several chats leave each other
-messages; pick light or dark; "install as an app". The page and the service speak English or Chinese. You choose one
-when you install.
+much of your subscriptions you've used; pick light or dark; "install as an app". The page and the service speak
+English or Chinese. You choose one when you install.
 
 | | |
 |---|---|
@@ -245,6 +249,9 @@ agent 碰的每个文件、每个结果都留在自己的机器上；没有任�
   任何人。
 - **一个 Google 订阅，几家的模型。** Antigravity 后端带来 Gemini 4 各模型；Google AI Pro 或 Ultra 上还有 Claude Opus/Sonnet 5.5，
   都在同一个 Google 登录下，各组额度在用量页里分开显示。
+- **几个 agent 之间（不同模型、不同 CLI 都可以）能非常轻松地互相联系，协同工作。** 建一块留言板，把几个对话放进去，这些对话里的 agent
+  就能在上面互相留话、商量分工，跨电脑也行。留言不会打断谁，也不会让谁自己开始干活：要哪个 agent 去看、去写，在它的对话里说一声就行。
+  哪些对话能看、能写由你定，板上的留言你都看得到。
 - **不止于切换模型。** 不同厂商的模型可以一起讨论同一个问题：各自独立分析（可以上网查资料）、交叉评审，再把共识、分歧和需要验证的地方
   汇总给你。这就是 brothers 技能（[docs/BROTHERS.md](docs/BROTHERS.md)）。三家 CLI 装了两家就能用，只是少一份独立的意见。这一版新带的，只在 Linux 上、用 low 档的 Effort 测过。
   控制台还能把一个对话里的一段转发到另一个对话，不管那边跑的是哪家的 CLI。
@@ -284,7 +291,7 @@ agent 碰的每个文件、每个结果都留在自己的机器上；没有任�
 - **问题汇到一处。** agent 中途问你的事集中在一个面板里，每个问题的选项就是按钮，还能跳回当时说话的地方。
 - **文件双向。** 图片和文件随消息发出（选取、粘贴或拖进来）；agent 发回的文件出现在对话里。
 
-另外：搜消息、搜发过的文件（只搜一个对话或搜全部）、置顶、看各订阅的用量、建一块留言板让几个对话的 agent 互相留言、浅色和深色、「装成 App」。截图见上方英文部分。
+另外：搜消息、搜发过的文件（只搜一个对话或搜全部）、置顶、看各订阅的用量、浅色和深色、「装成 App」。截图见上方英文部分。
 
 还有一个安卓 App：安装包在仓库的 Releases 页面；想自己构建、用自己的密钥签名，源码也在这里。两种都见
 [android-console/README.md](android-console/README.md)（英文）。
