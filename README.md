@@ -207,6 +207,9 @@ And here's what hasn't been tested yet:
 So expect rough edges. Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md). What helps most right
 now is a report from a real install, or from a first run on Windows or a Mac.
 
+This project began at 2 a.m. Beijing time on 18 July 2026. From a bot inside a chat app to today's Wand, it took
+many rounds to become what you see here.
+
 ## License
 
 **Free for individuals and noncommercial organizations; companies need a commercial license.** The code is under the
@@ -348,6 +351,8 @@ agent 碰的每个文件、每个结果都留在自己的机器上；没有任�
 
 会有毛刺。欢迎提 issue 和 PR，见 [CONTRIBUTING.md](CONTRIBUTING.md)（有中文）。现在最有用的是：真实安装的反馈（你跑了什么、看到了什么），
 以及第一次在 Windows 或 Mac 上运行的情况。
+
+我们这项目从北京时间 2026 年 7 月 18 号凌晨两点开始，从聊天软件里的机器人到现在的魔杖，历经多次迭代，终于有了现在这个模样。
 
 ## 许可证
 
