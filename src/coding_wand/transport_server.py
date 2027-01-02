@@ -1,6 +1,6 @@
 from __future__ import annotations
 from .i18n import tr
-from .transport import PARTIAL_SUFFIX, BotIdentity, Topic, upload_path_is_safe
+from .transport import PARTIAL_SUFFIX, BotIdentity, Elsewhere, Topic, upload_path_is_safe
 
 import base64
 import io
@@ -66,6 +66,8 @@ class ServerApi(Protocol):
     def get_subscriptions(self, request: dict[str, Any] | None = None) -> dict[str, Any]: ...
 
     def get_stream_topics(self, stream_id: int) -> dict[str, Any]: ...
+
+    def call_endpoint(self, url: str, method: str = "POST", request: dict[str, Any] | None = None) -> dict[str, Any]: ...
 
 
 class ServerApiError(RuntimeError):
@@ -311,6 +313,7 @@ class ServerTransport:
         self.max_message_length = DEFAULT_MAX_MESSAGE_LENGTH
         self.max_topic_length = DEFAULT_MAX_TOPIC_LENGTH
         self.edit_limit: int | None = None
+        self.tells_across = False
 
     @property
     def server_url(self) -> str | None:
@@ -363,6 +366,7 @@ class ServerTransport:
 
     def private_stream_ids(self) -> frozenset[int]:
         result = self._call("get_subscriptions", self.api.get_subscriptions)
+        self.tells_across = result.get("tells_across") is True
         return frozenset(
             int(sub["stream_id"])
             for sub in result.get("subscriptions", [])
@@ -446,6 +450,12 @@ class ServerTransport:
                 if not messages or result.get("found_newest", True):
                     break
                 cursor = int(messages[-1]["id"])
+
+    def tell_targets(self, *, topic: str, name: str | None = None) -> list[Elsewhere]:
+        request = {"topic": topic} if name is None else {"topic": topic, "name": name}
+        result = self._call("tell_targets", lambda: self.api.call_endpoint(url="zcb/tell/targets", method="GET", request=request))
+        return [Elsewhere(str(target["title"]), str(target["machine"]), str(target.get("backend") or ""))
+                for target in result.get("targets", [])]
 
     def topics(self, stream_id: int) -> list[Topic]:
         result = self._call("get_stream_topics", lambda: self.api.get_stream_topics(stream_id))

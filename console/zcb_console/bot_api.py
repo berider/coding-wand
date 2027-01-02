@@ -180,11 +180,20 @@ def subscriptions(app: App, request: Request) -> Response:
         "stream_id": stream_id, "name": name, "description": "", "invite_only": True,
         "is_web_public": False, "is_muted": False, "in_home_view": True, "color": "#76ce90",
         "history_public_to_subscribers": True, "date_created": 1893456000,
-    } for stream_id, name in ((STREAM_ID, STREAM_NAME), (BOARD_STREAM_ID, BOARD_STREAM_NAME))])
+    } for stream_id, name in ((STREAM_ID, STREAM_NAME), (BOARD_STREAM_ID, BOARD_STREAM_NAME))],
+        tells_across=True)
 
 
 def board_topics(app: App, request: Request) -> Response:
     return ok(topics=[{"name": board["title"], "max_id": board["max_id"], "id": board["id"]} for board in app.store.boards()])
+
+
+def tell_targets(app: App, request: Request) -> Response:
+    values = params(app, request)
+    topic = values.get("topic")
+    if topic is None:
+        raise bad("Missing topic", "REQUEST_VARIABLE_MISSING", var_name="topic")
+    return ok(targets=app.chat.tell_targets(topics.cut(topic), request.machine, values.get("name")))
 
 
 def register(app: App, request: Request) -> Response:
@@ -494,6 +503,7 @@ ROUTES = [
     ("GET", re.compile(r"/api/v1/users/me"), profile),
     ("GET", re.compile(r"/api/v1/users/me/subscriptions"), subscriptions),
     ("GET", re.compile(rf"/api/v1/users/me/{BOARD_STREAM_ID}/topics"), board_topics),
+    ("GET", re.compile(r"/api/v1/zcb/tell/targets"), tell_targets),
     ("POST", re.compile(r"/api/v1/register"), register),
     ("GET", re.compile(r"/api/v1/events"), get_events),
     ("DELETE", re.compile(r"/api/v1/events"), delete_queue),

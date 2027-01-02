@@ -167,6 +167,26 @@
 
   </div>
 
+
+  <div id="preview-layer" class="preview-layer" role="dialog" aria-modal="true" aria-labelledby="preview-name" hidden>
+    <header class="bar preview-bar">
+      <div class="preview-heading">
+        <h2 id="preview-name" class="preview-name"></h2>
+        <p id="preview-size" class="preview-size"></p>
+      </div>
+      <a id="preview-download" class="button button-small preview-download" data-t="download"></a>
+      <button type="button" id="preview-close" class="icon-button" data-t-label="close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </header>
+    <div id="preview-scroll" class="preview-scroll" tabindex="-1">
+      <p id="preview-loading" class="note preview-loading" role="status"><span class="spinner"></span><span data-t="previewLoading"></span></p>
+      <div id="preview-failed" class="preview-failed" role="alert" hidden>
+        <p id="preview-why" class="note"></p>
+        <a id="preview-instead" class="button preview-download" data-t="download"></a>
+      </div>
+      <div id="preview-body" class="preview-body"></div>
+    </div>
+  </div>
+
   <div id="menu" class="layer layer-menu" hidden>
     <div class="sheet menu-sheet" role="dialog" aria-modal="true" data-t-aria="menu">
       <p id="menu-user" class="menu-user"></p>

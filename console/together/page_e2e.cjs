@@ -1019,11 +1019,16 @@ async function main() {
       assert.deepStrictEqual(links, [['改动说明.txt', '25 B'], ['trace-0412.log', '300 KB']]);
       await mark(page, '看一下这两个文件', 'check').waitFor();
       await page.locator('#stop-button').waitFor({ state: 'hidden' });
-      const downloading = page.waitForEvent('download');
+
       await sent.locator('a.file-link').first().click();
+      await page.locator('#preview-body pre').waitFor();
+      assert.strictEqual(await page.locator('#preview-body pre').evaluate(function (pre) { return pre.textContent; }), words);
+      const downloading = page.waitForEvent('download');
+      await page.locator('#preview-download').click();
       const download = await downloading;
       assert.strictEqual(download.suggestedFilename(), '改动说明.txt');
       assert.strictEqual(fs.readFileSync(await download.path(), 'utf8'), words);
+      await page.locator('#preview-close').click();
       await noProblems(page);
     }, page);
 

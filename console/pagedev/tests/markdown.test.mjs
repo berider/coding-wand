@@ -143,3 +143,11 @@ test('anything that is not a string renders as nothing, not an error', () => {
   for (const value of [null, undefined, '']) assert.equal(renderMarkdown(value), '');
   assert.equal(renderMarkdown(0), '');
 });
+
+test('a numbered list begins at the number it was written with, after a paragraph too', () => {
+  assert.match(renderMarkdown('3. 三\n4. 四'), /^<ol start="3">\n<li>三<\/li>\n<li>四<\/li>\n<\/ol>/);
+  assert.match(renderMarkdown('1. 一\n2. 二\n\n中间一段话。\n\n3. 三\n4. 四'),
+    /^<ol>\n<li>一<\/li>\n<li>二<\/li>\n<\/ol>\n<p>中间一段话。<\/p>\n<ol start="3">\n<li>三<\/li>/);
+  assert.match(renderMarkdown('0. 零'), /^<ol start="0">/);
+  assert.doesNotMatch(renderMarkdown('1. 一'), /start/);
+});

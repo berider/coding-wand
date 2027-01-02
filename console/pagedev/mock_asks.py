@@ -19,16 +19,18 @@ def ask_text(label: str, items: list[tuple[str, str | None]], ref: str | None = 
     return "\n\n".join(blocks)
 
 
-def tell_text(number: int, to: str, text: str, state: str = "waiting") -> str:
+def tell_text(number: int, to: str, text: str, state: str = "waiting", machine: str = "") -> str:
     said = "等你同意"
     if state.startswith("sent "):
         said = "已发送 · " + state[len("sent "):]
     elif state.startswith("not_sent "):
         said = "没有发：" + state[len("not_sent "):]
     fence = "`" * max(3, max((len(run) for run in re.findall(r"`+", text)), default=0) + 1)
-    card = f"**\U0001f4e8 第 {number} 条 · 转给「{to}」**（{said}）\n\n{fence}\n{text}\n{fence}"
+    on = f"（机器「{machine}」）" if machine else ""
+    card = f"**\U0001f4e8 第 {number} 条 · 转给「{to}」{on}**（{said}）\n\n{fence}\n{text}\n{fence}"
     if said == "等你同意":
-        card += f"\n\n`/tell ok {number}` 发送，`/tell no {number}` 不发；24 小时内没有回复就不发。"
+        how = f"要发，请点这张卡片上的「发送」（打 `/tell ok {number}` 发不了）；" if machine else f"`/tell ok {number}` 发送，"
+        card += f"\n\n{how}`/tell no {number}` 不发；24 小时内没有回复就不发。"
     return card
 
 
@@ -75,7 +77,8 @@ def card_of(store: Any, message: dict) -> dict | None:
     if message["kind"] == "progress":
         return service_cards.parse_progress(message["content"])
     if message["kind"] == "tell":
-        return service_cards.parse_tell(message["content"])
+        card = service_cards.parse_tell(message["content"])
+        return {**card, "delivered": True} if card is not None and message.get("delivered") else card
     if message["kind"] != "ask":
         return None
     card = service_cards.parse_ask(message["content"])
@@ -379,6 +382,16 @@ def tell_press(store: Any, conv_id: int, line: str) -> bool:
     return card is not None and card["conversation"] == conv_id and card["kind"] == "tell"
 
 
+def tell_deliver(store: Any, conv_id: int, line: str) -> None:
+    words = line.split()
+    for message in store.messages:
+        card = message.get("card") if message["conversation"] == conv_id and message["kind"] == "tell" else None
+        if card and "machine" in card and words[2:3] == ["ok"] and words[4:5] == [f"@{message['id']}"]:
+            message["delivered"] = True
+            message["card"] = card_of(store, message)
+            store.publish("update", {key: message[key] for key in ("id", "conversation", "content", "edited", "kind", "card")})
+
+
 def tell_decide(store: Any, conv_id: int, line: str) -> None:
     words = line.split()
     if len(words) < 4 or words[2] not in ("ok", "no"):
@@ -389,7 +402,7 @@ def tell_decide(store: Any, conv_id: int, line: str) -> None:
         if card and card["number"] == number and card["state"] == "waiting":
             at = time.strftime("%H:%M", time.localtime(store.clock.now()))
             state = "sent " + at if words[2] == "ok" else "not_sent 你选了不发"
-            store.edit(message, tell_text(number, card["to"], card["text"], state))
+            store.edit(message, tell_text(number, card["to"], card["text"], state, card.get("machine", "")))
 
 
 def route(store: Any, data: dict) -> dict:

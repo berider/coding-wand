@@ -1988,8 +1988,8 @@ class Ingress:
                                   message_id=event.message_id),)
         verb = words[0].lower()
         pressed = re.fullmatch(r"@([0-9]{1,18})", words[2]) if len(words) == 3 else None
-        if (verb not in ("ok", "no") or len(words) not in (2, 3) or re.fullmatch(r"[0-9]{1,9}", words[1]) is None
-                or (len(words) == 3 and pressed is None)):
+        if (verb not in ("ok", "no", "sent") or len(words) not in (2, 3) or re.fullmatch(r"[0-9]{1,9}", words[1]) is None
+                or (pressed is None and (len(words) == 3 or verb == "sent"))):
             return (self._reply(event, tr(TELL_USAGE)),)
         return (TellRequested(stream_id=event.stream_id, topic=event.topic, sender_id=event.sender_id,
                               message_id=event.message_id, verb=verb, number=int(words[1]),

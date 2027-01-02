@@ -519,6 +519,34 @@ EN: dict[str, str] = {
         "The request could not be read; nothing was proposed.",
     "用户现在没有别的可以接收的会话。":
         "The user has no other session that could be told right now.",
+    "机器「{machine}」":
+        "on “{machine}”",
+    "（别的机器上的会话现在读不到：{error}）":
+        "(The sessions on other machines can't be read right now: {error})",
+    "这台机器上没有叫「{name}」的会话，别的机器上有没有现在查不到（{error}），没有提出；稍后再试。":
+        "No session on this machine is called “{name}”, and whether one on another machine is can't be found out right now ({error}); nothing was proposed. Try again later.",
+    "这台机器上没有叫「{name}」的会话，没有提出。worker 只能给同一台机器上的会话带话；要带给别的机器上的会话，写进报告，让派出你的那个会话去提。":
+        "No session on this machine is called “{name}”; nothing was proposed. A worker can only tell sessions on its own machine. For a session on another machine, put the text into your report and let the session that sent you out propose it.",
+    "叫「{name}」的会话不止一个：这台机器上有（可能在归档里），机器「{machine}」上也有，分不清发给哪一个，没有提出；请用户先把其中一个改名。":
+        "More than one session is called “{name}”: there is one on this machine (it may be archived) and one on “{machine}”, so there is no telling which one is meant; nothing was proposed. Ask the user to rename one of them first.",
+    "文字里有上传文件的链接。给别的机器上的会话带话不能带文件，没有提出：请去掉链接，写明文件在哪台机器的什么位置，或者请用户用消息菜单里的「转发到…」自己转过去。":
+        "The text holds a link to an uploaded file. A text for a session on another machine can't carry a file; nothing was proposed. Take the link out and say where the file is and on which machine, or ask the user to forward it with “Forward to…” in the message's menu.",
+    "「{name}」（机器「{machine}」）":
+        "“{name}” on “{machine}”",
+    "已提出，编号 {number}：用户同意后才会发给「{name}」（机器「{machine}」）。不用等，接着做你的事；用户不同意、或 {hours} 小时没有处理，就不发。":
+        "Proposed as number {number}: it goes to “{name}” on “{machine}” only once the user agrees. Do not wait for it, go on with your work; if the user declines, or does not answer within {hours} hours, it is not sent.",
+    "**📨 第 {number} 条 · 转给「{name}」（机器「{machine}」）**（等你同意）":
+        "**📨 No. {number} · for “{name}” on “{machine}”** (waiting for your OK)",
+    "要发，请点这张卡片上的「发送」（打 `/tell ok {number}` 发不了）；`/tell no {number}` 不发；{hours} 小时内没有回复就不发。":
+        "To send it, press “Send” on this card (typing `/tell ok {number}` won't); `/tell no {number}` does not send it; without an answer within {hours} hours it is not sent.",
+    "**📨 第 {number} 条 · 转给「{name}」（机器「{machine}」）**（已发送 · {time}）":
+        "**📨 No. {number} · for “{name}” on “{machine}”** (sent · {time})",
+    "**📨 第 {number} 条 · 转给「{name}」（机器「{machine}」）**（没有发：{why}）":
+        "**📨 No. {number} · for “{name}” on “{machine}”** (not sent: {why})",
+    "第 {number} 条是转给另一台机器的，打 `/tell ok` 发不了，还在等你：请到会话「{sender}」里，点它那张卡片上的「发送」。不想发就用 `/tell no {number}`。":
+        "Number {number} is for another machine, so typing `/tell ok` can't send it, and it's still waiting. Open the chat “{sender}” and press “Send” on its card. If you don't want it sent, use `/tell no {number}`.",
+    "- 第 {number} 条 · 「{sender}」→「{name}」（机器「{machine}」，要在卡片上点「发送」） · {time} · {excerpt}":
+        "- No. {number} · “{sender}” → “{name}” on “{machine}” (press “Send” on its card) · {time} · {excerpt}",
     "没有要发的文字，什么都没提出。":
         "There is no text to pass on; nothing was proposed.",
     "文字第 {line} 行有一个显示不出来的字符（{kind}，U+{code}），没有提出：卡片上看不见的字，用户没法同意；去掉后再试。":
@@ -531,6 +559,10 @@ EN: dict[str, str] = {
         "a lone surrogate",
     "私用区字符":
         "a private-use character",
+    "不显示的字符（变体选择符、空白字母一类）":
+        "a character that shows nothing (variation selectors, blank letters and the like)",
+    "前面没有字的组合符号，或者连着两个以上":
+        "a combining mark with no character before it, or more than two in a row",
     "没有分配的码位":
         "an unassigned code point",
     "文字有 {count} 个字，超过 {limit} 个字的上限，没有提出；缩短后再试。":

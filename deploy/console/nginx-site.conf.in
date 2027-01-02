@@ -72,6 +72,9 @@ limit_conn_zone $zcbconsole_client zone=zcbconsole_authconn:2m;
 # The arithmetic is beside the locations of the page's files.)
 limit_conn_zone $server_name zone=zcbconsole_staticconn:1m;
 limit_conn_zone $zcbconsole_client zone=zcbconsole_staticown:2m;
+# The same two for the few large files of the page, which have a location and counts of their own.
+limit_conn_zone $server_name zone=zcbconsole_largeconn:1m;
+limit_conn_zone $zcbconsole_client zone=zcbconsole_largeown:2m;
 
 @MACHINES@# Bots elsewhere (install.sh --machines). A Bot on another machine connects out to this host as to a chat
 @MACHINES@# server. Its API requests (/api/v1/) go to the service's third listener, and so do its downloads (/user_uploads/ with
@@ -151,10 +154,11 @@ server {
     # the client has taken the answer. So a client that reads slowly waits at nginx, which has connections to spare, and
     # holds none of the service's 256. If answers were handed on only as fast as the client takes them, some 260 requests
     # for a file of the page, each read a few bytes at a time, would keep everybody else at 503.
-    # 64 buffers of 8 KB are 512 KB for an answer, and every file of the page fits into that. (The largest is 343 KB. The
-    # tests check the buffers against the page's files.) If an answer is larger (a download, a long page of messages), the
-    # rest is read as the client takes it. Those need a session. Nothing is kept: there's no cache, and no answer is
-    # written to the disk. The event stream isn't buffered (see its location).
+    # 64 buffers of 8 KB are 512 KB for an answer, and every file of the page fits into that (the largest is 343 KB), but
+    # for a few large ones, whose location has more buffers (below). The tests check the buffers of each location against
+    # the files it serves. If an answer is larger (a download, a long page of messages), the rest is read as the client
+    # takes it. Those need a session. Nothing is kept: there's no cache, and no answer is written to the disk. The event
+    # stream isn't buffered (see its location).
     proxy_buffering on;
     proxy_buffers 64 8k;
     proxy_max_temp_file_size 0;
@@ -162,8 +166,8 @@ server {
     proxy_send_timeout 120s;
 
     # The page and its files. Anybody gets these. (The page then asks /c/me, and without a session it goes to /auth/.) There
-    # are four locations with the same four limits. The limits are written out in each, because a location that sets a
-    # limit of one kind gets none of that kind from the server block.
+    # are four locations with the same four limits, and after them one for a few large files. The limits are written out
+    # in each, because a location that sets a limit of one kind gets none of that kind from the server block.
     #   - Their own limit for requests (above the server block: a burst of 460, then 50 a second), so that they don't count
     #     against the limit for everything else.
     #   - 200 requests of one client in flight, in one count with everything else (the service has 256).
@@ -203,6 +207,27 @@ server {
         limit_conn zcbconsole_conn 200;
         limit_conn zcbconsole_staticconn 600;
         limit_conn zcbconsole_staticown 64;
+        proxy_pass http://@PHONE_HOST@:@PHONE_PORT@;
+    }
+    # The large files of the page: every one over 256 KB that the page doesn't load at its start (it isn't in the list of
+    # the service worker), but only when somebody opens a PDF or a Word file. In the location above, the largest (1.3 MB)
+    # wouldn't fit the buffers, so a slow reader would hold a connection of the service again. And with buffers for it
+    # there, 600 answers could be 800 MB. nginx takes this location before /static/, because a regular expression goes
+    # before a prefix.
+    #   - 192 buffers of 8 KB are 1.5 MB, so these answers are held whole too, in memory.
+    #   - The limit for requests, and the 200 of one client in flight, as above and in the same counts.
+    #   - 48 requests for these files in flight, for everybody together. 48 times the largest file (1.33 MB) is 64 MB at
+    #     the very most, beside the 206 MB above. That's arithmetic, not a measurement.
+    #   - 6 of those 48 for one client: a PDF needs three of these files at most, so that's two devices behind one address
+    #     that open one at the very same moment. That's 8 MB at the very most. It takes eight clients to hold all 48.
+    #     While somebody does, a PDF or a Word file can't be shown in the page, but it can still be downloaded, and the
+    #     page itself goes on.
+    location ~ ^/static/vendor/(pdf\.min|pdf\.worker\.min|mammoth\.browser\.min|openjpeg_nowasm_fallback)\.js$ {
+        limit_req zone=zcbconsole_static burst=460 nodelay;
+        limit_conn zcbconsole_conn 200;
+        limit_conn zcbconsole_largeconn 48;
+        limit_conn zcbconsole_largeown 6;
+        proxy_buffers 192 8k;
         proxy_pass http://@PHONE_HOST@:@PHONE_PORT@;
     }
 

@@ -7,7 +7,7 @@
 
 
 
-const VERSION = 'v17-2265cb76';
+const VERSION = 'v20-3609022a';
 const CACHE = 'console-shell-' + VERSION;
 
 const SHELL = [
@@ -35,6 +35,7 @@ const SHELL = [
   '/static/js/drafts.js',
   '/static/js/events.js',
   '/static/js/expiry.js',
+  '/static/js/filekinds.js',
   '/static/js/files.js',
   '/static/js/filterbar.js',
   '/static/js/forward.js',
@@ -53,7 +54,9 @@ const SHELL = [
   '/static/js/newform.js',
   '/static/js/notify.js',
   '/static/js/oggopus.js',
+  '/static/js/pdfview.js',
   '/static/js/presence.js',
+  '/static/js/preview.js',
   '/static/js/quote.js',
   '/static/js/reader.js',
   '/static/js/records.js',
@@ -77,6 +80,8 @@ const SHELL = [
   '/static/js/usage.js',
   '/static/js/urls.js',
   '/static/js/voice.js',
+  '/static/js/wordview.js',
+  '/static/js/wordworker.js',
   '/static/vendor/markdown-it.esm.min.js',
   '/static/vendor/purify.es.js',
   '/static/vendor/katex.min.js',

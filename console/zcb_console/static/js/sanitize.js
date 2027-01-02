@@ -23,6 +23,7 @@ const CONFIG = {
   ALLOW_ARIA_ATTR: false,
   ALLOW_UNKNOWN_PROTOCOLS: false,
   ALLOWED_URI_REGEXP: /^(?:https?:\/\/|\/user_uploads\/)/i,
+  ADD_URI_SAFE_ATTR: ['start'],
   RETURN_DOM_FRAGMENT: true,
 };
 
@@ -37,6 +38,8 @@ purify.addHook('uponSanitizeAttribute', function (node, data) {
   }
 
   if (data.attrName === 'value' && !(node.nodeName === 'LI' && /^\d{1,9}$/.test(String(data.attrValue)))) data.keepAttr = false;
+
+  if (data.attrName === 'start' && !(node.nodeName === 'OL' && /^\d{1,9}$/.test(String(data.attrValue)))) data.keepAttr = false;
 });
 
 purify.addHook('afterSanitizeAttributes', function (node) {
@@ -61,6 +64,18 @@ purify.addHook('afterSanitizeAttributes', function (node) {
 
 export function sanitizeToFragment(html) {
   return purify.sanitize(html, CONFIG);
+}
+
+
+
+const DOCUMENT_CONFIG = Object.assign({}, CONFIG, {
+  ALLOWED_TAGS: CONFIG.ALLOWED_TAGS.concat(['sup', 'sub']),
+  ALLOWED_ATTR: CONFIG.ALLOWED_ATTR.concat(['colspan', 'rowspan']),
+  ADD_URI_SAFE_ATTR: CONFIG.ADD_URI_SAFE_ATTR.concat(['colspan', 'rowspan']),
+});
+
+export function sanitizeDocument(html) {
+  return purify.sanitize(html, DOCUMENT_CONFIG);
 }
 
 

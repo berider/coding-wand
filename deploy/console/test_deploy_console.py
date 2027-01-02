@@ -792,8 +792,8 @@ class Rendered(Fixture):
         outside, locations = self.site()
         phone = f"http://{self.layout['PHONE_HOST']}:{self.layout['PHONE_PORT']}"
         proxied = {name for name, body in locations.items() if "proxy_pass" in body}
-        self.assertEqual(proxied, {"= /", "/static/", "= /sw.js", "= /manifest.webmanifest", "= /auth", "/auth/",
-                                   "= /auth/enroll", "/c/", "/user_uploads/", "/c/upload", "= /c/events"})
+        self.assertEqual(proxied, {*self.PAGE_FILES, self.LARGE_FILES, "= /auth", "/auth/", "= /auth/enroll",
+                                   "/c/", "/user_uploads/", "/c/upload", "= /c/events"})
         for name in proxied:
             self.assertEqual(re.findall(r"proxy_pass\s+(\S+);", locations[name]), [phone], name)
         self.assertNotIn("proxy_pass", outside)
@@ -820,8 +820,12 @@ class Rendered(Fixture):
             self.assertNotIn("add_header", body, name)
         self.assertIn("proxy_buffering on;", outside)
         self.assertIn("proxy_max_temp_file_size 0;", outside)
-        ((count, size),) = re.findall(r"proxy_buffers (\d+) (\d+)k;", outside)
-        self.assertGreaterEqual(int(count) * int(size) * 1024, self.largest_public_file() + 16 * 1024)
+        largest = self.largest_public_files()
+        self.assertEqual(set(largest), {"/static/", self.LARGE_FILES, "/auth/"})
+        for name, bytes_ in largest.items():
+            self.assertGreaterEqual(self.buffers(name), bytes_ + 16 * 1024, name)
+        self.assertEqual({name for name, body in locations.items() if "proxy_buffers" in body}, {self.LARGE_FILES})
+        self.assertNotRegex(self.rendered("nginx-site.conf"), r"proxy_(buffer_size|busy_buffers_size)")
         self.assertEqual({name: re.findall(r"proxy_buffering (\w+);", body) for name, body in locations.items()
                           if "proxy_buffering" in body}, {"= /c/events": ["off"]})
         self.assertNotIn("proxy_ignore_headers", self.rendered("nginx-site.conf"))
@@ -848,12 +852,56 @@ class Rendered(Fixture):
         self.assertGreaterEqual(int(held), 3600)
         self.assertGreater(int(re.findall(r"proxy_read_timeout (\d+)s;", outside)[0]), limits.ping_seconds * 2)
 
+    PAGE_FILES = ("= /", "/static/", "= /sw.js", "= /manifest.webmanifest")
+    LARGE_FILES = r"~ ^/static/vendor/(pdf\.min|pdf\.worker\.min|mammoth\.browser\.min|openjpeg_nowasm_fallback)\.js$"
+
+    def location_of(self, path: str) -> str:
+        names = list(self.site()[1])
+        self.assertEqual([name for name in names if not re.match(r"(= |~ )?[/^]", name)], [], "a kind this does not know")
+        if f"= {path}" in names:
+            return f"= {path}"
+        for name in names:
+            if name.startswith("~ ") and re.search(name[2:], path):
+                return name
+        return max((name for name in names if path.startswith(name)), key=len)
+
+    def buffers(self, name: str) -> int:
+        outside, locations = self.site()
+        ((count, size),) = re.findall(r"proxy_buffers (\d+) (\d+)k;", locations[name]) or re.findall(
+            r"proxy_buffers (\d+) (\d+)k;", outside)
+        return int(count) * int(size) * 1024
+
     @staticmethod
-    def largest_public_file() -> int:
-        files = [path for directory in ("zcb_console", "zcb_auth")
-                 for path in (REPO / "console" / directory / "static").rglob("*") if path.is_file()]
+    def public_files() -> dict[str, int]:
+        files = {f"{place}{path.relative_to(root).as_posix()}": path.stat().st_size
+                 for place, root in (("/static/", REPO / "console" / "zcb_console" / "static"),
+                                     ("/auth/static/", REPO / "console" / "zcb_auth" / "static"))
+                 for path in root.rglob("*") if path.is_file()}
         assert len(files) > 30, len(files)
-        return max(path.stat().st_size for path in files)
+        return files
+
+    def largest_public_files(self) -> dict[str, int]:
+        largest: dict[str, int] = {}
+        for path, size in self.public_files().items():
+            name = self.location_of(path)
+            largest[name] = max(size, largest.get(name, 0))
+        return largest
+
+    @staticmethod
+    def shell() -> list[str]:
+        worker = (REPO / "console" / "zcb_console" / "static" / "sw.js").read_text(encoding="utf-8")
+        shell = re.findall(r"(?m)^  '(/[^']*)',$", worker)
+        assert len(shell) > 20, len(shell)
+        return shell
+
+    def test_the_large_files_have_a_location_of_their_own(self) -> None:
+        half = self.buffers("/static/") // 2
+        self.assertEqual(half, 256 * 1024, "the site's comment says over 256 KB")
+        shell = self.shell()
+        expected = {path for path, size in self.public_files().items() if size > half and path not in shell}
+        self.assertEqual({path for path in self.public_files() if self.location_of(path) == self.LARGE_FILES}, expected)
+        self.assertEqual(len(expected), self.LARGE_FILES.count("|") + 1, "a name in the location that is no file's")
+        self.assertEqual({self.location_of(path) for path in shell}, set(self.PAGE_FILES) - {"= /sw.js"})
 
     def test_nginx_accepts_the_site(self) -> None:
         if shutil.which("nginx") is None or shutil.which("openssl") is None:
@@ -926,15 +974,11 @@ class Rendered(Fixture):
         conn_zones = {name: key for key, name in re.findall(r"limit_conn_zone (\S+) zone=(\w+):\w+;", outside)}
         return zones, conn_zones, outside, locations
 
-    PAGE_FILES = ("= /", "/static/", "= /sw.js", "= /manifest.webmanifest")
-
-    @staticmethod
-    def first_opening() -> tuple[int, int]:
+    def first_opening(self) -> tuple[int, int]:
         static = REPO / "console" / "zcb_console" / "static"
         files = [path for path in static.rglob("*") if path.is_file() and path.suffix not in (".txt", ".md")]
-        shell = re.findall(r"(?m)^  '(/[^']*)',$", (static / "sw.js").read_text(encoding="utf-8"))
-        assert len(files) > 20 and len(shell) > 20, (len(files), len(shell))
-        return len(files) + len(shell), 12
+        assert len(files) > 20, len(files)
+        return len(files) + len(self.shell()), 12
 
     def test_a_person_fits_inside_the_limits(self) -> None:
         from zcb_auth import Auth
@@ -948,7 +992,8 @@ class Rendered(Fixture):
                          {"zcbconsole_all": client, "zcbconsole_static": client, "zcbconsole_upload": client,
                           "zcbconsole_auth": client, "zcbconsole_enrol": "$zcbconsole_enrolment"})
         self.assertEqual(conn_zones, {"zcbconsole_conn": client, "zcbconsole_authconn": client,
-                                      "zcbconsole_staticconn": "$server_name", "zcbconsole_staticown": client})
+                                      "zcbconsole_staticconn": "$server_name", "zcbconsole_staticown": client,
+                                      "zcbconsole_largeconn": "$server_name", "zcbconsole_largeown": client})
         self.assertRegex(outside, r'map \$binary_remote_addr \$zcbconsole_client \{\s*'
                                   r'"~\^\(\?s\)\(\?<zcbconsole_net64>\.\{8\}\)\.\{8\}\$" \$zcbconsole_net64;\s*'
                                   r'default \$binary_remote_addr;\s*\}')
@@ -1008,9 +1053,9 @@ class Rendered(Fixture):
         self.assertGreaterEqual(int(second[1]), 5, "a handful of people can enrol in the same second")
 
         self.assertEqual({name for name, body in locations.items() if "limit_req" in body},
-                         {"= /auth", "/auth/", "= /auth/enroll", "/c/upload", *self.PAGE_FILES})
+                         {"= /auth", "/auth/", "= /auth/enroll", "/c/upload", *self.PAGE_FILES, self.LARGE_FILES})
         self.assertEqual({name for name, body in locations.items() if "limit_conn" in body},
-                         {"= /auth", "/auth/", "= /auth/enroll", *self.PAGE_FILES})
+                         {"= /auth", "/auth/", "= /auth/enroll", *self.PAGE_FILES, self.LARGE_FILES})
 
         (each,) = re.findall(r"limit_conn zcbconsole_conn (\d+);", outside)
         self.assertEqual(re.findall(r"limit_conn zcbconsole_conn (\d+);", locations["/static/"]), [each])
@@ -1018,16 +1063,36 @@ class Rendered(Fixture):
         (own,) = re.findall(r"limit_conn zcbconsole_staticown (\d+);", locations["/static/"])
         self.assertEqual(int(own), int(streams), "one device: all its connection carries")
         self.assertEqual(-(-int(together) // int(own)), 10, "the site's comment says it takes ten clients")
-        self.assertIn("It takes ten, each with all of", self.rendered("nginx-site.conf"))
-        held = int(together) * self.largest_public_file()
-        self.assertLessEqual(held, 206 * 1024 * 1024, "the site's comment says 206 MB")
-        self.assertGreater(held, 190 * 1024 * 1024, "the site's comment says 206 MB")
-        self.assertLessEqual(int(own) * self.largest_public_file(), 22 * 1024 * 1024, "the site's comment says 22 MB a client")
+        said = re.sub(r"\n\s*#\s*", " ", self.rendered("nginx-site.conf"))
+        self.assertIn("It takes ten, each with all of", said)
+        largest = self.largest_public_files()
+        page = largest["/static/"]
+        self.assertIn(f"{together} times the largest file ({page / 1e3:.0f} KB) is {int(together) * page / 1e6:.0f} MB at the very most.", said)
+        self.assertIn(f"{own} of those {together} for one client.", said)
+        self.assertIn(f"That's {int(own) * page / 1e6:.0f} MB at the very most. If two devices", said)
+        self.assertIn(f"every file of the page fits into that (the largest is {page / 1e3:.0f} KB), but for a few", said)
+
+        self.assertEqual(re.findall(r"limit_\w+ [^;]+;", locations[self.LARGE_FILES])[:2],
+                         re.findall(r"limit_\w+ [^;]+;", locations["/static/"])[:2])
+        ((first, large_together), (second, large_own)) = re.findall(r"limit_conn (zcbconsole_large\w+) (\d+);", locations[self.LARGE_FILES])
+        self.assertEqual((first, second), ("zcbconsole_largeconn", "zcbconsole_largeown"))
+        self.assertEqual(len(re.findall(r"limit_\w+ ", locations[self.LARGE_FILES])), 4)
+        large, large_held = largest[self.LARGE_FILES], int(large_together) * largest[self.LARGE_FILES]
+        self.assertGreaterEqual(int(large_own), 2 * 3)
+        self.assertEqual(int(large_together) / int(large_own), 8, "the site's comment says it takes eight clients")
+        self.assertLess(large_held, int(together) * page / 2, "well under what the page's other files can hold")
+        self.assertLessEqual(int(together) * page, 206 * 1000 * 1000, "the page's files in flight: 206 MB at the very most")
+        self.assertLessEqual(int(own) * page, 22 * 1000 * 1000, "one client's share of them: 22 MB at the very most")
+        self.assertLessEqual(large_held, 64 * 1000 * 1000, "the large files in flight: 64 MB at the very most")
+        self.assertLessEqual(int(large_own) * large, 8 * 1000 * 1000, "one client's share of the large files: 8 MB at the very most")
+        self.assertIn(f"{large_together} times the largest file ({large / 1e6:.2f} MB) is {large_held / 1e6:.0f} MB at the very most, "
+                      f"beside the {int(together) * page / 1e6:.0f} MB above.", said)
+        self.assertIn(f"{large_own} of those {large_together} for one client: ", said)
+        self.assertIn(f"That's {int(large_own) * large / 1e6:.0f} MB at the very most. It takes eight clients to hold all {large_together}.", said)
         buffered_without_a_session = {name for name, body in locations.items()
                                       if "proxy_pass" in body and not name.startswith(("/c/", "= /c/", "/user_uploads/"))}
-        self.assertEqual(buffered_without_a_session - set(self.PAGE_FILES), {"= /auth", "/auth/", "= /auth/enroll"})
-        login = REPO / "console" / "zcb_auth" / "static"
-        self.assertLess(max(path.stat().st_size for path in login.rglob("*") if path.is_file()), 8 * 1024)
+        self.assertEqual(buffered_without_a_session - {*self.PAGE_FILES, self.LARGE_FILES}, {"= /auth", "/auth/", "= /auth/enroll"})
+        self.assertLess(largest["/auth/"], 8 * 1024)
 
     def test_nginx_lets_a_person_through_and_brakes_a_flood(self) -> None:
         import http.client
@@ -1371,65 +1436,100 @@ class Rendered(Fixture):
         self.assertEqual(told("other.example.org"), 128, "the test would not see whose number a connection is told")
 
     def test_a_slow_reader_holds_none_of_the_services_connections(self) -> None:
+        import http.client
         import socket
         import time
         from tests.helpers import Instance, raw_exchange
 
         context = self.needs_nginx()
-        slots = 8
+        slots = 6
+        together, own = (int(number) for number in
+                         re.findall(r"limit_conn zcbconsole_large\w+ (\d+);", self.site()[1][self.LARGE_FILES]))
+        self.assertEqual(own, slots, "one client's share of the large files is enough to take the whole service")
         instance = Instance(max_connections=slots)
         self.addCleanup(instance.close)
-        (instance.static / "large.js").write_bytes(b"/" * self.largest_public_file())
-        (instance.static / "small.js").write_bytes(b"// made up\n")
+        files, largest = self.public_files(), self.largest_public_files()
+        of_the_page, on_demand = "/static/large.js", max(files, key=files.__getitem__)
+        self.assertEqual(self.location_of(on_demand), self.LARGE_FILES)
+        (instance.static / "vendor").mkdir()
+        (instance.static / "large.js").write_bytes(b"/" * largest["/static/"])
+        (instance.static / on_demand.removeprefix("/static/")).write_bytes(b"/" * files[on_demand])
+        for name in ("small.js", "vendor/pdf.min.js"):
+            (instance.static / name).write_bytes(b"// made up\n")
 
         def service() -> bytes:
             return raw_exchange(instance.phone_port, b"GET /static/small.js HTTP/1.1\r\nHost: x\r\n"
                                                      b"Connection: close\r\n\r\n").split(b"\r\n", 1)[0]
 
-        def slow_reader(port: int) -> socket.socket:
+        def service_is_free(why: str) -> None:
+            deadline = time.monotonic() + 20
+            while service() != b"HTTP/1.1 200 OK":
+                self.assertLess(time.monotonic(), deadline, why + self.nginx_said())
+                time.sleep(0.1)
+
+        def slow_reader(port: int, path: str, client: str = "127.0.0.1") -> socket.socket:
             plain = socket.socket()
             plain.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048)
             plain.settimeout(20)
+            plain.bind((client, 0))
             plain.connect(("127.0.0.1", port))
             reader = context.wrap_socket(plain, server_hostname=HOST)
             self.addCleanup(reader.close)
-            reader.sendall(f"GET /static/large.js HTTP/1.1\r\nHost: {HOST}\r\n\r\n".encode())
+            reader.sendall(f"GET {path} HTTP/1.1\r\nHost: {HOST}\r\n\r\n".encode())
             self.assertTrue(reader.recv(64).startswith(b"HTTP/1.1 200"), self.nginx_said())
             return reader
 
-        for unbuffered in (True, False):
-            port = self.private_nginx(f"nginx-slow-{unbuffered}", instance.phone_port, unbuffered=unbuffered)
-            readers = [slow_reader(port) for _ in range(slots)]
+        port = self.private_nginx("nginx-slow-unbuffered", instance.phone_port, unbuffered=True)
+        for path in (of_the_page, on_demand):
+            readers = [slow_reader(port, path) for _ in range(slots)]
             time.sleep(0.5)
-            answers = {service() for _ in range(3)}
-            if unbuffered:
-                self.assertEqual(answers, {b"HTTP/1.1 503 Service Unavailable"},
-                                 "these readers do not hold the service even unbuffered: the test shows nothing")
-            else:
-                self.assertEqual(answers, {b"HTTP/1.1 200 OK"}, self.nginx_said())
-                self.assertEqual(self.nginx_spooled(), [], "nothing of an answer on nginx's disk")
-                import http.client
-
-                def status_of(path: str) -> int:
-                    asked = http.client.HTTPSConnection("127.0.0.1", port, timeout=20, context=context)
-                    try:
-                        asked.request("GET", path, headers={"Host": HOST})
-                        return asked.getresponse().status
-                    finally:
-                        asked.close()
-
-                readers += [slow_reader(port) for _ in range(64 - slots)]
-                self.assertEqual({status_of(path) for path in ("/static/small.js", "/", "/sw.js", "/manifest.webmanifest")},
-                                 {429}, self.nginx_said())
-                self.assertEqual(status_of("/c/me"), 401, "everything else of this client goes on")
-                self.assertEqual(service(), b"HTTP/1.1 200 OK")
+            self.assertEqual({service() for _ in range(3)}, {b"HTTP/1.1 503 Service Unavailable"},
+                             "these readers do not hold the service even unbuffered: the test shows nothing")
             for reader in readers:
                 reader.close()
-            self.stop_nginx()
-            deadline = time.monotonic() + 20
-            while service() != b"HTTP/1.1 200 OK":
-                self.assertLess(time.monotonic(), deadline, "the service stayed full after the readers left")
-                time.sleep(0.1)
+            service_is_free("the service stayed full after the readers left")
+        self.stop_nginx()
+
+        port = self.private_nginx("nginx-slow", instance.phone_port)
+
+        def status_of(path: str, client: str = "127.0.0.1") -> int:
+            asked = http.client.HTTPSConnection("127.0.0.1", port, timeout=20, context=context, source_address=(client, 0))
+            try:
+                asked.request("GET", path, headers={"Host": HOST})
+                answer = asked.getresponse()
+                answer.read()
+                return answer.status
+            finally:
+                asked.close()
+
+        def nobody_notices() -> None:
+            time.sleep(0.5)
+            self.assertEqual({service() for _ in range(3)}, {b"HTTP/1.1 200 OK"}, self.nginx_said())
+            self.assertEqual(self.nginx_spooled(), [], "nothing of an answer on nginx's disk")
+
+        readers = [slow_reader(port, of_the_page) for _ in range(slots)]
+        nobody_notices()
+        readers += [slow_reader(port, of_the_page) for _ in range(64 - slots)]
+        self.assertEqual({status_of(path) for path in ("/static/small.js", "/", "/sw.js", "/manifest.webmanifest")},
+                         {429}, self.nginx_said())
+        self.assertEqual(status_of("/c/me"), 401, "everything else of this client goes on")
+        nobody_notices()
+
+        self.assertEqual(status_of(on_demand), 200, self.nginx_said())
+        readers += [slow_reader(port, on_demand) for _ in range(own)]
+        nobody_notices()
+        spellings = ("/static/vendor/pdf.min.js", "/static/vendor%2Fpdf.min.js", "/static/vendor/pdf%2Emin.js?again")
+        self.assertEqual([status_of(path) for path in spellings], [429] * 3, self.nginx_said())
+        self.assertEqual([status_of(path, "127.0.0.2") for path in (*spellings, "/static/small.js")], [200] * 4, self.nginx_said())
+        clients = [f"127.0.0.{n}" for n in range(2, 1 + together // own)]
+        readers += [slow_reader(port, on_demand, client) for client in clients for _ in range(own)]
+        self.assertEqual(len(readers), 64 + together)
+        nobody_notices()
+        self.assertEqual(status_of(on_demand, "127.0.0.99"), 429, "one more than everybody's, from a client that has none")
+        self.assertEqual(status_of("/static/small.js", "127.0.0.99"), 200, "the page itself goes on")
+        for reader in readers:
+            reader.close()
+        self.stop_nginx()
 
     def test_what_has_to_stream_through_the_site_still_does(self) -> None:
         import hashlib
@@ -5719,8 +5819,9 @@ class PublicDocument(unittest.TestCase):
         if not (REPO / "console" / "DESKTOP.md").is_file():
             self.skipTest("no console/DESKTOP.md in this copy")
         desktop = (REPO / "console" / "DESKTOP.md").read_text(encoding="utf-8")
-        self.assertIn("Nothing on this page has run on a real Windows PC or a real Mac yet", desktop)
-        self.assertIn("not yet run on a real Windows\nPC or Mac", self.text)
+        self.assertIn("On a real Mac", desktop)
+        self.assertIn("Nothing here has run on a real Windows PC yet", desktop)
+        self.assertIn("it has run on a real Mac, not yet on a real\nWindows PC", self.text)
 
 
 def request(**changed: object) -> dict:

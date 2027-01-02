@@ -9,6 +9,8 @@
 
 
 
+
+
 import { T, t } from './texts.js';
 import { formatStamp } from './time.js';
 import { make } from './ui.js';
@@ -27,12 +29,22 @@ export function isTellCard(data) {
 
 
 
+export function tellState(card) {
+  return card.delivered ? 'sent' : card.state;
+}
+
+
+
 export function tellHead(card, removed) {
-  const head = t('tellHead', { n: card.number, to: String(card.to || '') });
-  let state = card.state;
-  if (card.state === 'waiting') state = removed ? T.tellRemoved : T.tellWaiting;
-  else if (card.state === 'sent') state = card.at ? t('tellSentAt', { at: String(card.at) }) : T.tellSent;
-  else if (card.state === 'not_sent') state = card.why ? t('tellNotSentWhy', { why: String(card.why) }) : T.tellNotSent;
+
+  const head = card.machine
+    ? t('tellHeadMachine', { n: card.number, to: String(card.to || ''), machine: String(card.machine) })
+    : t('tellHead', { n: card.number, to: String(card.to || '') });
+  const now = tellState(card);
+  let state = now;
+  if (now === 'waiting') state = removed ? T.tellRemoved : T.tellWaiting;
+  else if (now === 'sent') state = card.at ? t('tellSentAt', { at: String(card.at) }) : T.tellSent;
+  else if (now === 'not_sent') state = card.why ? t('tellNotSentWhy', { why: String(card.why) }) : T.tellNotSent;
   return [head, state];
 }
 
@@ -71,7 +83,7 @@ export function initTellCards(deps) {
   function fill(node, data, conversation) {
     const card = data.card;
     node.querySelector('.tell-title').textContent = tellHead(card)[0];
-    node.dataset.state = card.state;
+    node.dataset.state = tellState(card);
     node.card = card;
 
     node.querySelector('.tell-text').textContent = card.text;
@@ -79,7 +91,7 @@ export function initTellCards(deps) {
     meta.textContent = '';
     meta.appendChild(make('span', 'time', formatStamp(data.ts, true)));
     const box = node.querySelector('.tell-actions');
-    const waiting = card.state === 'waiting' && deps.isOwner();
+    const waiting = tellState(card) === 'waiting' && deps.isOwner();
     if (!waiting) pressing.delete(data.id);
     box.hidden = !waiting;
     box.dataset.id = String(data.id);
@@ -114,6 +126,7 @@ export function initTellCards(deps) {
       deps.posted(await deps.withCode(function () {
         return deps.api.action(conversation, 'tell', tellArgs(answer, number, id));
       }));
+
 
     } catch (err) {
       pressing.delete(id);

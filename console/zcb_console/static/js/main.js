@@ -30,6 +30,7 @@ import { initAsks } from './askpanel.js';
 import { initTellCards } from './tellcard.js';
 import { initMessageMenu } from './msgmenu.js';
 import { initReader } from './reader.js';
+import { initPreview } from './preview.js';
 import { initForwardSheet } from './forwardsheet.js';
 import { initSearch } from './search.js';
 import { initArchive } from './archive.js';
@@ -608,6 +609,7 @@ function openConversation(id, restored, at) {
   if (changed) {
     convMenu.reset();
     reader.close();
+    preview.close();
     tools.close();
     record.open(id);
     state.openId = id;
@@ -640,6 +642,7 @@ function closeConversation() {
   if (state.openId === null) return;
   convMenu.reset();
   reader.close();
+  preview.close();
   tools.close();
   composer.setConversation(null);
   record.open(null);
@@ -958,6 +961,8 @@ async function created(conversation, away) {
 
 function fitViewport() {
   const vv = window.visualViewport;
+
+  if (preview.isOpen() && vv && vv.scale > 1) return;
   document.documentElement.style.setProperty('--app-h', (vv ? vv.height : window.innerHeight) + 'px');
   document.documentElement.style.setProperty('--app-top', (vv ? vv.offsetTop : 0) + 'px');
 }
@@ -1198,6 +1203,9 @@ const forwardSheet = initForwardSheet({
 
 
 const reader = initReader({ layers: layers, toast: toast });
+
+
+const preview = initPreview({ layers: layers, toast: toast, handleError: handleError, closed: fitViewport });
 
 
 const messageMenu = initMessageMenu({

@@ -81,6 +81,21 @@ def _bare_url(candidate: str) -> str | None:
     return None
 
 
+_UPLOAD_ADDRESS = re.compile(r"/user_uploads/+\d+/+[0-9a-fA-F]{2}/+[A-Za-z0-9_-]{16,64}")
+
+
+def names_upload(text: str, server_url: str | None = None) -> bool:
+    current = text
+    for _ in range(5):
+        if _UPLOAD_ADDRESS.search(current):
+            return True
+        decoded = unquote(current)
+        if decoded == current:
+            break
+        current = decoded
+    return bool(extract_uploads(text, server_url)[0])
+
+
 def extract_uploads(content: str, server_url: str | None = None) -> tuple[list[UploadLink], str]:
     links: list[UploadLink] = []
     seen: set[str] = set()

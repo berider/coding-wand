@@ -1566,9 +1566,11 @@ async function main() {
       assert.deepStrictEqual(state.sent_uploads, [[1, 2]], 'named by their ids');
       await h.fitsWidth(page, '#messages .msg');
 
-      const downloading = page.waitForEvent('download');
       await sent.locator('a.file-link').first().tap();
+      const downloading = page.waitForEvent('download');
+      await page.locator('#preview-download').tap();
       assert.strictEqual((await downloading).suggestedFilename(), '改动说明.txt');
+      await page.locator('#preview-close').tap();
       await sent.locator('.state-mark[data-reaction="check"]').waitFor({ timeout: 15000 });
       await page.locator('#thread').evaluate(function (t) { t.scrollTop = t.scrollHeight; });
       await h.shot(page, 'p3-files-sent-phone-light');
@@ -1707,8 +1709,8 @@ async function main() {
       assert.deepStrictEqual(files, [['file-link', '周报 第51周.pdf', '20 KB', '周报 第51周.pdf', false], ['file-link', '对比图.png', '2 KB', '对比图.png', false]]);
       assert.strictEqual(await answer.locator('img').count(), 0);
       const downloading = page.waitForEvent('download');
-      await answer.locator('a.file-link').first().tap();
-      assert.strictEqual((await downloading).suggestedFilename(), '周报 第51周.pdf');
+      await answer.locator('a.file-link').nth(1).tap();
+      assert.strictEqual((await downloading).suggestedFilename(), '对比图.png');
       await h.fitsWidth(page, '#messages .msg');
       await page.locator('#thread').evaluate(function (t) { t.scrollTop = t.scrollHeight; });
       {

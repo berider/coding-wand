@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import threading
 import time
 import unicodedata
@@ -418,26 +419,38 @@ class Chat:
     def _store(self, *, topic: str, conversation: dict[str, Any] | None, sender_id: int, content: str,
                kind: str = "", action: str | None = None, client_id: str | None = None,
                machine: int | None = None, files: list[dict[str, str]] | None = None) -> dict[str, Any]:
-        unread = False
-        now = self.clock()
         if machine is None:
             machine = conversation["machine_id"] if conversation is not None else BOT_USER_ID
-        bot = sender_id < FIRST_PERSON_ID
-        away = 1 if not bot and not self.bot_connected(machine) else 0
+        away = self._waits(sender_id, machine)
         with self.store.tx() as db:
-            cursor = db.execute(
-                "INSERT INTO messages(conversation_id, topic, topic_key, sender_id, content, ts, kind, action, "
-                "client_id, away, machine_id, files) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (conversation["id"] if conversation else None, topic, topic.casefold(), sender_id, content, now,
-                 kind, action, client_id, away, machine, json.dumps(files, ensure_ascii=False) if files else None))
-            message_id = int(cursor.lastrowid)
-            if self._link_uploads(db, conversation, sender_id, content):
-                db.execute("UPDATE messages SET has_attachment = 1 WHERE id = ?", (message_id,))
-            if conversation is not None:
-                db.execute("UPDATE conversations SET last_ts = ? WHERE id = ?", (now, conversation["id"]))
-                if bot and kind != "progress":
-                    unread = db.execute("UPDATE conversations SET unread = 1 WHERE id = ? AND unread = 0",
-                                        (conversation["id"],)).rowcount > 0
+            message_id, unread = self._insert(db, topic=topic, conversation=conversation, sender_id=sender_id, content=content,
+                                              kind=kind, action=action, client_id=client_id, machine=machine, files=files, away=away)
+        return self._announce(message_id, conversation, machine, unread)
+
+    def _waits(self, sender_id: int, machine: int) -> bool:
+        return sender_id >= FIRST_PERSON_ID and not self.bot_connected(machine)
+
+    def _insert(self, db: Any, *, topic: str, conversation: dict[str, Any] | None, sender_id: int, content: str, kind: str,
+                machine: int, away: bool, action: str | None = None, client_id: str | None = None,
+                files: list[dict[str, str]] | None = None, link: bool = True) -> tuple[int, bool]:
+        unread = False
+        now = self.clock()
+        cursor = db.execute(
+            "INSERT INTO messages(conversation_id, topic, topic_key, sender_id, content, ts, kind, action, "
+            "client_id, away, machine_id, files) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (conversation["id"] if conversation else None, topic, topic.casefold(), sender_id, content, now,
+             kind, action, client_id, 1 if away else 0, machine, json.dumps(files, ensure_ascii=False) if files else None))
+        message_id = int(cursor.lastrowid)
+        if link and self._link_uploads(db, conversation, sender_id, content):
+            db.execute("UPDATE messages SET has_attachment = 1 WHERE id = ?", (message_id,))
+        if conversation is not None:
+            db.execute("UPDATE conversations SET last_ts = ? WHERE id = ?", (now, conversation["id"]))
+            if sender_id < FIRST_PERSON_ID and kind != "progress":
+                unread = db.execute("UPDATE conversations SET unread = 1 WHERE id = ? AND unread = 0",
+                                    (conversation["id"],)).rowcount > 0
+        return message_id, unread
+
+    def _announce(self, message_id: int, conversation: dict[str, Any] | None, machine: int, unread: bool) -> dict[str, Any]:
         row = self.store.message(message_id)
         assert row is not None
         self.hub.publish_bot({"type": "message", "message": self.server_message(row), "flags": []}, machine)
@@ -447,6 +460,14 @@ class Chat:
             if unread or asks.changes_count(self.store, conversation, row):
                 self._publish_conversation(conversation["id"])
         return row
+
+    def _publish_update(self, row: dict[str, Any], conversation: dict[str, Any]) -> None:
+        self.hub.publish_phone(conversation["user_id"], "update", {
+            "id": row["id"], "conversation": conversation["id"], "content": self._shown(row),
+            "edited": row["edited"], "kind": row["kind"],
+            **asks.card_field(self.store, row),
+            **cards.tell_field(row),
+            "uploads": self._uploads_of(row["content"], conversation["user_id"])})
 
     def _say(self, conversation: dict[str, Any], line: str, action: str) -> int:
         row = self._store(topic=conversation["topic"], conversation=conversation, sender_id=conversation["user_id"],
@@ -847,8 +868,72 @@ class Chat:
                 card = self.store.message(int(pressed.group(1)))
                 if card is None or card["conversation_id"] != conversation["id"] or card["kind"] != "tell":
                     raise Refused(400, "BAD_REQUEST", texts.BAD_ARGS)
+                verb, number = line.split()[2:4]
+                proposal = cards.parse_tell(card["content"])
+                if verb.lower() == "ok" and proposal is not None and "machine" in proposal:
+                    if proposal["number"] != int(number):
+                        raise Refused(400, "BAD_REQUEST", texts.BAD_ARGS)
+                    return self._tell_across(person, conversation, card, proposal)
             self._rate_check(person["id"])
             return self._say(conversation, line, name)
+
+
+    def _tell_targets(self, person: dict[str, Any], machine: int) -> list[dict[str, Any]]:
+        names = {row["id"]: row["name"] for row in self.store.machines() if row["removed"] is None and row["id"] != machine}
+        workers = self._workers(person["id"])
+        return [{**row, "machine_name": names[row["machine_id"]]} for row in self.store.conversations_of(person["id"])
+                if row["machine_id"] in names and row["backend"] is not None and row["id"] != self._notices_id
+                and row["id"] not in workers and not row["topic"].startswith(WORKER_TOPIC) and topics.belongs(row["topic"], person)]
+
+    def _of_worker(self, conversation: dict[str, Any]) -> bool:
+        return conversation["topic"].startswith(WORKER_TOPIC) or bool(self._workers(conversation["user_id"], conversation["id"]))
+
+    def tell_targets(self, topic: str, machine: int, name: str | None = None) -> list[dict[str, str]]:
+        with self.lock:
+            asking = self.store.conversation_by_topic(topic, machine)
+            person = self.store.person(asking["user_id"]) if asking is not None and self._theirs(asking) else None
+            if person is None or not person["owner"] or asking["id"] == self._notices_id or self._of_worker(asking):
+                return []
+            return [{"title": row["title"], "machine": row["machine_name"], "backend": row["backend"]}
+                    for row in self._tell_targets(person, machine)
+                    if name is None or cards.name_key(row["title"]) == cards.name_key(name)]
+
+    def _tell_across(self, person: dict[str, Any], conversation: dict[str, Any], card: dict[str, Any],
+                     proposal: dict[str, Any]) -> int:
+        if card["delivered"] is not None:
+            raise Refused(409, "TELL_SENT", texts.TELL_SENT)
+        if proposal["state"] != "waiting":
+            raise Refused(409, "TELL_CLOSED", texts.TELL_CLOSED)
+        if card["edited"] is not None:
+            raise Refused(409, "TELL_EDITED", texts.TELL_EDITED)
+        if self.clock() - card["ts"] >= cards.TELL_SECONDS:
+            raise Refused(409, "TELL_EXPIRED", texts.TELL_EXPIRED)
+        if self._of_worker(conversation):
+            raise Refused(409, "TELL_WORKER", texts.TELL_WORKER)
+        if not cards.all_seen(conversation["title"]):
+            raise Refused(409, "TELL_TITLE", texts.TELL_TITLE)
+        found = [row for row in self._tell_targets(person, conversation["machine_id"])
+                 if (cards.name_key(row["title"]), cards.name_key(row["machine_name"])) == (proposal["to"], proposal["machine"])]
+        if len(found) != 1:
+            raise Refused(409, "TELL_NO_TARGET", texts.TELL_NO_TARGET.format(machine=proposal["machine"], to=proposal["to"]))
+        target = found[0]
+        self._rate_check(person["id"])
+        name = cards.name_key(conversation["title"])
+        content = texts.TELL_PASSED_ON.format(machine=cards.name_key(self._machine_name(conversation["machine_id"])), name=name,
+                                              quoted=shlex.quote(name)) + "\n\n" + proposal["text"]
+        line = actions.tell_sent_line(proposal["number"], card["id"])
+        there, here = ({"topic": row["topic"], "conversation": row, "sender_id": person["id"], "machine": row["machine_id"],
+                        "away": self._waits(person["id"], row["machine_id"])} for row in (target, conversation))
+        with self.store.tx() as db:
+            message_id, _ = self._insert(db, **there, content=content, kind="", link=False)
+            db.execute("UPDATE messages SET delivered = ? WHERE id = ?", (message_id, card["id"]))
+            line_id, _ = self._insert(db, **here, content=line, kind="action", action="tell")
+        self._announce(message_id, target, target["machine_id"], False)
+        self._announce(line_id, conversation, conversation["machine_id"], False)
+        delivered = self.store.message(card["id"])
+        assert delivered is not None
+        self._publish_update(delivered, conversation)
+        return line_id
 
 
     def bot_is_back(self, machine: int = 1) -> None:
@@ -941,12 +1026,7 @@ class Chat:
                 before = row
                 row = self.store.message(message_id)
                 assert row is not None
-                self.hub.publish_phone(conversation["user_id"], "update", {
-                    "id": row["id"], "conversation": conversation["id"], "content": self._shown(row),
-                    "edited": row["edited"], "kind": row["kind"],
-                    **asks.card_field(self.store, row),
-                    **cards.tell_field(row),
-                    "uploads": self._uploads_of(row["content"], conversation["user_id"])})
+                self._publish_update(row, conversation)
                 asks.follow(self, conversation, before, row)
                 if worker_card(before["content"]) is not None or worker_card(row["content"]) is not None:
                     self._publish_conversation(conversation["id"])

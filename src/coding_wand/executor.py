@@ -413,7 +413,7 @@ class TurnExecutor:
         self.tells = tell.Tells(
             folder=settings.state_dir / "tell", state=state, transport=transport,
             owner_id=tell.owner_of(settings.allowed_user_ids, settings.owner_user_id),
-            stream_ids=settings.allowed_stream_ids,
+            stream_ids=settings.allowed_stream_ids, console=settings.console_link, is_worker=self.workers.is_worker,
         )
         self._tell_thread: threading.Thread | None = None
         self.boards = boards.Boards(
@@ -762,7 +762,7 @@ class TurnExecutor:
         board_spool.sweep(self.send_root)
         if self._board_thread is not None and self._board_thread.is_alive():
             return 0
-        if (self.boards.stream_id is None and self.boards.configured is not None
+        if (((self.boards.stream_id is None and self.boards.configured is not None) or (self.tells.console and not self.tells.across))
                 and time.monotonic() - self._boards_looked >= self.BOARDS_LOOK_SECONDS):
             self._boards_looked = time.monotonic()
             self._board_thread = threading.Thread(target=self._look_for_boards, name="agent-board-look", daemon=True)
@@ -780,7 +780,8 @@ class TurnExecutor:
 
     def _look_for_boards(self) -> None:
         try:
-            if self.boards.look(self.transport.private_stream_ids()):
+            had = self.boards.stream_id
+            if self.boards.look(self.transport.private_stream_ids()) and had is None:
                 log.info("boards: channel %s is there now", self.boards.stream_id)
         except Exception as exc:
             log.info("boards: the subscriptions could not be read (%s)", type(exc).__name__)

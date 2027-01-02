@@ -52,6 +52,7 @@ STATIC_TYPES = {
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
     ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon",
     ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain; charset=utf-8",
+    ".bcmap": "application/octet-stream",
 }
 _CONTENT_LENGTH = re.compile(r"[0-9]{1,15}")
 

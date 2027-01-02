@@ -61,6 +61,14 @@ class Topic(NamedTuple):
     id: int | None = None
 
 
+class Elsewhere(NamedTuple):
+    """A session on another machine of the same console that a text may be proposed for (tell.py)."""
+
+    name: str
+    machine: str
+    backend: str
+
+
 class ChatTransport(Protocol):
     """The operations the executor, progress cards, attachments, boards and native sync use."""
 
@@ -108,6 +116,10 @@ class ChatTransport(Protocol):
         self, *, stream_ids: Any, anchor: int, batch_size: int = 200
     ) -> Iterator[dict[str, Any]]:
         """Channel messages with id > anchor, oldest first (catch-up after a restart)."""
+
+    def tell_targets(self, *, topic: str, name: str | None = None) -> list[Elsewhere]:
+        """What the session in `topic` may propose a text for on the other machines of its console, or those
+        of that name; for `agent-tell` alone, and only where the server said that it does this (`tells_across`)."""
 
     def topics(self, stream_id: int) -> list[Topic]:
         """A channel's topics; for boards alone."""

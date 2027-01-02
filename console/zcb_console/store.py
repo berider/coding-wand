@@ -63,6 +63,8 @@ CREATE TABLE IF NOT EXISTS messages (
     has_attachment INTEGER NOT NULL DEFAULT 0,
     away INTEGER NOT NULL DEFAULT 0,             -- a person's message stored while the Bot was away, until it is back
     files TEXT,                                  -- a Bot's answer: the files of its turn, JSON (actions.turn_files)
+    delivered INTEGER,                           -- the card of a proposal for another machine: the message it was passed
+                                                 -- on as (Chat._tell_across); NULL: it was not
     UNIQUE (sender_id, client_id)
 );
 CREATE INDEX IF NOT EXISTS messages_conversation ON messages(conversation_id, id);
@@ -119,6 +121,7 @@ ADDED_COLUMNS = (
     ("uploads", "machine_id", "INTEGER NOT NULL DEFAULT 1"),
     ("messages", "files", "TEXT"),
     ("conversations", "taken_out", "REAL"),
+    ("messages", "delivered", "INTEGER"),
 )
 ADDED_INDEXES = """
 CREATE INDEX IF NOT EXISTS messages_away ON messages(id) WHERE away = 1;

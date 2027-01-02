@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { tellArgs, isTellCard, tellHead } from '../../zcb_console/static/js/tellcard.js';
+import { tellArgs, isTellCard, tellHead, tellState } from '../../zcb_console/static/js/tellcard.js';
 
 test('a press names the proposal and the card it was made under', () => {
   assert.equal(tellArgs('ok', 3, 1234), 'ok 3 @1234');
@@ -29,6 +29,19 @@ test('the head comes from the card\'s fields', () => {
   assert.deepEqual(tellHead(Object.assign({}, card, { state: 'sent', at: '14:31' })), ['📨 第 3 条 · 转给「前端联调」', '已发送 · 14:31']);
   assert.deepEqual(tellHead(Object.assign({}, card, { state: 'not_sent', why: '你选了不发' }))[1], '没有发：你选了不发');
   assert.deepEqual(tellHead(Object.assign({}, card, { state: 'later' }))[1], 'later', 'a state the page does not know, as it is');
+
+  const there = Object.assign({}, card, { machine: '家里' });
+  assert.deepEqual(tellHead(there), ['📨 第 3 条 · 转给「前端联调」（机器「家里」）', '等你同意']);
+  assert.deepEqual(tellHead(Object.assign({}, there, { state: 'sent', at: '14:31' })), ['📨 第 3 条 · 转给「前端联调」（机器「家里」）', '已发送 · 14:31']);
+
+  for (const state of ['waiting', 'not_sent']) {
+    const gone = Object.assign({}, there, { state: state, why: 'x', delivered: true });
+    assert.equal(tellState(gone), 'sent');
+    assert.equal(tellHead(gone)[1], '已发送');
+    assert.equal(tellHead(gone, true)[1], '已发送');
+  }
+  assert.equal(tellHead(Object.assign({}, there, { state: 'sent', at: '14:31', delivered: true }))[1], '已发送 · 14:31');
+  assert.equal(tellState(there), 'waiting');
 
   assert.equal(tellHead(card, true)[1], '机器已移除，发不了');
   assert.equal(tellHead(Object.assign({}, card, { state: 'sent', at: '14:31' }), true)[1], '已发送 · 14:31', 'what was decided stays as it was');

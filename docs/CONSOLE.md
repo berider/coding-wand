@@ -362,13 +362,14 @@ then give each person a login with a directory on theirs (`add-person --login NA
 
 **Who trusts whom.** A Bot obeys its server: whoever runs the server, or takes over its service, drives every session on
 every machine attached to it. Attach a machine only to a server that is yours, or one whose administrator you'd give a
-shell on that machine. In the other direction, a machine's key reaches that machine's chats and nothing of another
-machine's. On that machine, every agent can read it.
+shell on that machine. In the other direction, a machine's key reaches that machine's chats, and of another
+machine's only its name and the titles and CLIs of the same owner's chats there, so that `agent-tell` can name one. Nothing goes into such a chat
+until the owner presses "Send" on the card. On that machine, every agent can read the key.
 
 **The console on a PC or a Mac by itself** (the service, the page and the Bot on one computer, as you, without a server):
 [../console/DESKTOP.md](../console/DESKTOP.md), with the steps for
-reaching it from your phone over Tailscale. It is a first step: not yet run on a real Windows
-PC or Mac, and it gives up the separate user, the sandbox and the firewall rule of the server installation.
+reaching it from your phone over Tailscale. It is a first step: it has run on a real Mac, not yet on a real
+Windows PC, and it gives up the separate user, the sandbox and the firewall rule of the server installation.
 
 ## 7. Security, in plain words
 

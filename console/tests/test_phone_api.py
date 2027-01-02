@@ -827,10 +827,12 @@ class StaticAndAuthTests(Base):
 
     def test_only_the_pages_own_kinds_of_file_are_handed_out(self) -> None:
         static = self.instance.static
-        for name in ("notes.md", "js/app.js.map", "dump.sqlite3", "README", "data.bin", "LICENSE-x.txt", "font.woff2"):
+        for name in ("notes.md", "js/app.js.map", "dump.sqlite3", "README", "data.bin", "LICENSE-x.txt", "font.woff2",
+                     "table.bcmap"):
             (static / name).write_text("x")
         for name, status in (("notes.md", 404), ("js/app.js.map", 404), ("dump.sqlite3", 404), ("README", 404),
-                             ("data.bin", 404), ("LICENSE-x.txt", 200), ("font.woff2", 200), ("js/app.js", 200)):
+                             ("data.bin", 404), ("LICENSE-x.txt", 200), ("font.woff2", 200), ("js/app.js", 200),
+                             ("table.bcmap", 200)):
             self.assertEqual(self.anon.request("GET", f"/static/{name}")[0], status, name)
         from zcb_console.server import STATIC_TYPES
         real = self.instance.config.static_dir

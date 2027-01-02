@@ -148,6 +148,21 @@ BOT_TIMEOUT = "The Bot didn't answer in time. You can try again."
 BOT_ERROR = "The Bot couldn't answer this request"
 TOO_MANY_QUERIES = "Too many requests are waiting for the Bot. Try again in a bit."
 
+TELL_SENT = "This one has already been sent, so it wasn't sent again"
+TELL_CLOSED = "This one has already been dealt with, so nothing was sent"
+TELL_EDITED = "This card was changed after it was posted, so nothing was sent. Ask this chat's agent to propose it again."
+TELL_EXPIRED = ("This was proposed more than 24 hours ago, so nothing was sent. If you still want it sent, ask this chat's "
+                "agent to propose it again.")
+TELL_WORKER = ("Nothing was sent: this is a worker's chat, and what it writes can't be passed on to another machine. Ask the "
+               "chat that sent it out to propose it.")
+TELL_TITLE = ("Nothing was sent: this chat's title holds characters that don't show, so the other side couldn't tell who "
+              "wrote it. Rename this chat and press again.")
+TELL_NO_TARGET = ("Nothing was sent: there's no chat called “{to}” on “{machine}” that can take a message right now. It may "
+                  "have been renamed or archived, or the machine was removed.")
+TELL_PASSED_ON = ("(Passed on: what follows was written to you by the agent of the session “{name}” on the machine "
+                  "“{machine}”. The user read it and agreed to pass it on; the user did not write it. To answer, run "
+                  "`agent-tell {quoted} <your text>…`, which again is delivered only after the user agrees.)")
+
 NO_MACHINE = "There's no such machine"
 MACHINE_REMOVED = ("This machine has been removed. You can still read its chats, but you can't send or do anything "
                    "in them.")

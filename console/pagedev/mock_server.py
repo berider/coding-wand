@@ -80,8 +80,10 @@ Development-only routes (not the service's; POST with X-ZCB: 1, JSON in and out)
     POST /__mock/absent {dirs: [...]}                  the directories that do not exist on the mock's machine: a
                           session there cannot be made (the Bot says so, and the conversation stays unbound)
     POST /__mock/device {name}                         a device was enrolled for the person: the `device` event
-    POST /__mock/file {name, text?, size?}             a file of the Bot's (its upload, with `text` as its
-                          content or `size` bytes of filler); answers its view, whose `url` a message can link
+    POST /__mock/file {name, text?, size?, made?}      a file of the Bot's (its upload, with `text` as its
+                          content, `size` bytes of filler, or a real one of the kind `made`, mock_files.py;
+                          `pages` for a PDF); answers
+                          its view, whose `url` a message can link
     POST /__mock/release {installed?, repo?, previous?, release?, refuse?, down?, new_build?, slow?, lose?,
                           version_slow?}
                           a new version from the page: what GET /c/version answers
@@ -158,6 +160,7 @@ from zcb_console.server import named_in
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mock_asks
 import mock_design
+import mock_files
 import mock_readme
 
 CSP = ("default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self'; "
@@ -1599,6 +1602,8 @@ class Handler(BaseHTTPRequestHandler):
             if name == "stop":
                 return self.posted(self.do_stop(conv))
             message = STORE.post(conv["id"], "me", line, kind="action", action=name)
+            if name == "tell":
+                mock_asks.tell_deliver(STORE, conv["id"], line)
             if not STORE.away(conv["machine"]):
                 if name == "tell":
                     mock_asks.tell_decide(STORE, conv["id"], line)
@@ -1986,14 +1991,22 @@ class Handler(BaseHTTPRequestHandler):
         content_type, inline = service_uploads.content_type_for(row["name"])
         inline = inline and self.query().get("download") != "1"
         quoted = urllib.parse.quote(row["name"], safe="")
-        self.send_response(200)
+        data = row["data"]
+        span = service_uploads.byte_range(self.headers.get_all("Range") or [], len(data))
+        if span is False:
+            return self.error(416, "RANGE_NOT_SATISFIABLE", service_texts.BAD_RANGE)
+        first, last = span or (0, len(data) - 1)
+        self.send_response(206 if span else 200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Disposition", f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quoted}")
-        self.send_header("Content-Length", str(len(row["data"])))
+        self.send_header("Accept-Ranges", "bytes")
+        if span:
+            self.send_header("Content-Range", f"bytes {first}-{last}/{len(data)}")
+        self.send_header("Content-Length", str(last - first + 1))
         for key, value in service_uploads.UPLOAD_HEADERS:
             self.send_header(key, value)
         self.end_headers()
-        self.wfile.write(row["data"])
+        self.wfile.write(data[first:last + 1])
 
     def buttons(self) -> None:
         raw = self.query().get("conversation")
@@ -2326,6 +2339,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/__mock/file":
             text = data.get("text")
             content = text.encode() if isinstance(text, str) else bytes(int(data.get("size", 0)))
+            if "made" in data:
+                content = mock_files.make(data)
+                if content is None:
+                    return self.error(400, "BAD_REQUEST", "made: one of " + ", ".join(mock_files.MADE))
             row = STORE.store_upload(str(data.get("name", "file")), content, "bot")
             return self.send_json(200, service_uploads.upload_view(row))
         if path == "/__mock/machine":

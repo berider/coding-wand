@@ -293,20 +293,32 @@ and the earlier names still work.
 ### Passing messages between sessions
 
 - **From one session to another.** When the model of one session wants to hand a text to another of your sessions, it
-  runs `agent-tell '<session name>' <text>…` inside its task (`agent-tell --list` names the sessions it can tell).
-  That only proposes it. A card appears in the asking chat with whom it's for, the full text (letter for letter what will
-  be passed on), a number, and two buttons, **Send** and **Don't send**.
+  runs `agent-tell '<session name>' <text>…` inside its task (`agent-tell --list` names the sessions it can tell, those on
+  another machine with the machine's name). That only proposes it. A card appears in the asking chat with whom it's for,
+  the full text (letter for letter what will be passed on), a number, and two buttons, **Send** and **Don't send**.
   - **Nothing reaches the other session until you agree**, so sessions can't write back and forth on their own and use
     up the quota. Instead of the buttons you can type `/tell ok <number>` or `/tell no <number>`; `/tell` lists what's
     waiting for you. One number per answer. What gets no answer within 24 hours isn't sent.
   - A text that holds a character nobody sees (zero-width characters, direction controls, tag characters and the like)
     isn't proposed at all, and the model is told which kind and on which line.
-  - Once it's passed on, a card "From <session>" appears in the other chat, and that session's model takes it as a
-    message that has just arrived: a turn of its own when it's idle, a follow-up when a task is running.
-  - It works only between the owner's own sessions on one machine. (For the Bot, the owner is the lowest id in its
-    `WAND_ALLOWED_USER_IDS`, unless `WAND_OWNER_USER_ID` names one.) A session may have at most 3 waiting at a time, each
-    of at most 8000 characters. A target that was disconnected or renamed before you agreed gets nothing, and the card
-    says so. It works only while a task of the session is running.
+  - Once it's passed on to a session on the same machine, a card "From <session>" appears in the other chat. (On another
+    machine it looks different, see below.) That session's model takes it as a message that has just arrived: a turn of
+    its own when it's idle, a follow-up when a task is running.
+  - It works only between the owner's own sessions, on one machine or on two machines of the same console. (For the
+    Bot, the owner is the lowest id in its `WAND_ALLOWED_USER_IDS`, unless `WAND_OWNER_USER_ID` names one.) A session may
+    have at most 3 waiting at a time, each of at most 8000 characters. A target on the same machine that was disconnected
+    or renamed before you agreed gets nothing, and the card says so. It works only while a task of the session is running.
+  - **To a session on another machine.** The card also names the machine, and you can agree only by pressing **Send** on
+    it: typing `/tell ok <number>` doesn't send it, and the Bot tells you which card to press.
+    - What arrives is no card but a message in your name: a first paragraph that says which session on which machine it
+      comes from and that you agreed to pass it on, then the text. If that machine's Bot is offline, the message waits
+      for it.
+    - It can only be text, with no link to an uploaded file. A worker can't propose one. A name that exists both on this
+      machine and on another isn't proposed either: rename one of the two first.
+    - If the other chat was renamed or archived meanwhile, or its machine was removed, the page says that nothing was
+      sent and why, and the card stays.
+    - The console and the Bot of the asking machine both need a version that can do this; the Bot that receives the
+      message doesn't.
   - To carry a text over yourself, also to a chat on another computer, take **Forward to…** in a message's menu.
 - **Boards: agents leaving each other messages.** When the agents of several sessions, or of several machines, have
   something to settle between them, they can share a board (a notice board). There can be several, each with a name. A

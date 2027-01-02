@@ -901,6 +901,51 @@ async function main() {
       await h.noProblems(page);
     });
 
+    await step('tell: a card for another machine says which; when the service does not deliver, it says why and the card stays', async function () {
+      const id = (await mock('/__mock/say', { conversation: tellConv, kind: '',
+        content: '**📨 第 7 条 · 转给「家里的活」（机器「家里」）**（等你同意）\n\n```\n接口改好了\n```\n\n' +
+          '要发，请点这张卡片上的「发送」（打 `/tell ok 7` 发不了）；`/tell no 7` 不发；24 小时内没有回复就不发。' })).id;
+      const node = page.locator('#messages .msg-tell[data-id="' + id + '"]');
+      await node.locator('.tell-actions:not([hidden])').waitFor();
+      const said = '没有发：机器「家里」上现在没有叫「家里的活」、能收消息的会话，可能改了名、进了归档，或者那台机器已经移除';
+      const refuse = function (route) {
+        return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: said, code: 'TELL_NO_TARGET' }) });
+      };
+      h.expectStatus(/status of 409/);
+      await page.route('**/c/action', refuse);
+      await node.locator('.tell-ok').tap();
+      await page.getByText(said).waitFor();
+      await page.unroute('**/c/action', refuse);
+      let card = (await tellCards()).find(function (c) { return c.id === id; });
+      assert.deepStrictEqual(card, { id: id, head: '📨 第 7 条 · 转给「家里的活」（机器「家里」）', state: '等你同意', text: '接口改好了',
+        markup: 0, buttons: ['发送', '不发'] });
+      await h.fitsWidth(page, '#messages .msg-tell *');
+      await shot(page, 'phone-tell-card-machine');
+      await node.locator('.tell-ok').tap();
+      await node.locator('.tell-actions').waitFor({ state: 'hidden' });
+      card = (await tellCards()).find(function (c) { return c.id === id; });
+      assert.strictEqual(card.head, '📨 第 7 条 · 转给「家里的活」（机器「家里」）');
+      assert.match(card.state, /^已发送 · /);
+
+      h.expectStatus(/status of (409|502)/);
+      await mock('/__mock/set', { bot_away: true });
+      const away = (await mock('/__mock/say', { conversation: tellConv, kind: '',
+        content: '**📨 第 8 条 · 转给「家里的活」（机器「家里」）**（等你同意）\n\n```\n第二件事\n```\n\n' +
+          '要发，请点这张卡片上的「发送」（打 `/tell ok 8` 发不了）；`/tell no 8` 不发；24 小时内没有回复就不发。' })).id;
+      const other = page.locator('#messages .msg-tell[data-id="' + away + '"]');
+      await other.locator('.tell-actions:not([hidden])').waitFor();
+      await other.locator('.tell-ok').tap();
+      await other.locator('.tell-actions').waitFor({ state: 'hidden' });
+      for (const again of [false, true]) {
+        if (again) await page.reload();
+        await other.waitFor();
+        card = (await tellCards()).find(function (c) { return c.id === away; });
+        assert.deepStrictEqual([card.state, card.buttons], ['已发送', []], again ? 'after a reload' : 'at once');
+      }
+      await mock('/__mock/set', { bot_away: false });
+      await h.noProblems(page);
+    });
+
     await step('tell: the card shows the text that will be delivered letter for letter: what Markdown would hide or fold is there as it is', async function () {
       const hidden = '先看这里\n[//]: # (hidden)\n**bold** 和 _斜体_\n```spoiler 点开\n折起来的话\n```\n[链接](https://example.test "悬停才看得到")\n' +
         '一个很长的词' + 'abcdefghij'.repeat(12) + '\n\n    缩进四格\n<b>标签</b>';

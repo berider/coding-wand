@@ -25,6 +25,7 @@ const RENDER = 'data:text/javascript,' + encodeURIComponent(`
       if (word) act(word.dataset.path);
     });
   }
+  export function renderDocument() { return document.createElement('div'); }
   export function copyText() { return Promise.resolve(); }
   export function wireCopyButtons() {}`);
 const SANITIZE = 'data:text/javascript,export function sanitizeMathML() {}';

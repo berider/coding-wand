@@ -28,7 +28,7 @@ POLL_SECONDS = 0.1
 STALE_SECONDS = 600.0
 
 USAGE = (
-    "用法：{called} --list                 列出能发给哪些会话（每行一个：名称、它的 CLI）\n"
+    "用法：{called} --list                 列出能发给哪些会话（每行一个：名称、它的 CLI；在别的机器上的还有机器名）\n"
     "      {called} '会话名' 文字…         把这段文字提给那个会话\n"
     "      {called} '会话名' <<'EOF'       多行、带引号或反引号的文字从标准输入给\n"
     "      PowerShell 没有 <<'EOF'：@'（换行）多行文字（换行）'@ | {called} '会话名'\n"
@@ -42,7 +42,7 @@ NOT_TAKEN = "{called}：Bot 在 {seconds} 秒内没有接收，什么都没提�
 NO_ANSWER = "{called}：Bot 接收了这条请求，但 {seconds} 秒内没有回话；提没提出不确定，不要重发，机主看得到在等他同意的那几条。"
 EN = {
     USAGE: (
-        "Usage: {called} --list                    the sessions that can be told, one per line: the name, its CLI\n"
+        "Usage: {called} --list                    the sessions that can be told, one per line: the name, its CLI, and the machine if it is another one\n"
         "       {called} '<session>' text…         propose this text for that session\n"
         "       {called} '<session>' <<'EOF'       several lines, or a text with quotes or backticks, on standard input\n"
         "       PowerShell has no <<'EOF': @'(new line)the lines(new line)'@ | {called} '<session>'\n"

@@ -301,7 +301,8 @@ class BotTests(TwoMachinesBase):
         requests = [
             ("GET", "/api/v1/server_settings", {}), ("GET", "/api/v1/users/me", {}),
             ("GET", "/api/v1/users/me/subscriptions", {}),
-            ("GET", "/api/v1/users/me/2/topics", {}), ("POST", "/api/v1/register", {}),
+            ("GET", "/api/v1/users/me/2/topics", {}), ("GET", "/api/v1/zcb/tell/targets", {"topic": "proj"}),
+            ("POST", "/api/v1/register", {}),
             ("GET", "/api/v1/events", {"queue_id": "x"}), ("DELETE", "/api/v1/events", {"queue_id": "x"}),
             ("GET", "/api/v1/messages", {**read, "narrow": []}),
             ("GET", "/api/v1/messages", {**read, "narrow": [["channel", 1]]}),
@@ -327,7 +328,7 @@ class BotTests(TwoMachinesBase):
         for client in (self.one, self.two, self.three):
             for method, path, params in requests:
                 extra = {}
-                if path.startswith("/api/v1/zcb/"):
+                if path.startswith("/api/v1/zcb/link/"):
                     extra = {"body": json.dumps({"wait": 0}).encode(), "headers": {"Content-Type": "application/json"}}
                 elif path == "/api/v1/user_uploads":
                     extra = {"body": f"--{boundary}--\r\n".encode(),

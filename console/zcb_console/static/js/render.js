@@ -4,10 +4,11 @@
 
 
 import { renderMarkdown } from './markdown.js';
-import { sanitizeToFragment } from './sanitize.js';
+import { sanitizeDocument, sanitizeToFragment } from './sanitize.js';
 import { renderPlaceholder } from './math.js';
 import { isImagePath, uploadName } from './urls.js';
 import { filesLine, formatSize, uploadOf } from './files.js';
+import { previewKind } from './filekinds.js';
 import { T } from './texts.js';
 
 function unwrap(el) {
@@ -44,6 +45,7 @@ function codeBlock(pre) {
 
 
 
+
 function fileLink(link, options) {
   const path = link.getAttribute('href');
   const name = uploadName(path);
@@ -61,7 +63,13 @@ function fileLink(link, options) {
   link.className = 'file-link';
   link.setAttribute('download', name);
   link.removeAttribute('target');
+  const kind = previewKind(name);
+  if (kind) {
+    link.dataset.preview = kind;
+    link.setAttribute('title', T.preview);
+  }
   if (upload && typeof upload.size === 'number') {
+    link.dataset.size = String(upload.size);
     const size = document.createElement('span');
     size.className = 'file-size';
     size.textContent = formatSize(upload.size);
@@ -114,6 +122,30 @@ function enhance(root, options) {
 export function renderBody(content, options) {
   const fragment = sanitizeToFragment(renderMarkdown(content));
   enhance(fragment, options || {});
+  return fragment;
+}
+
+
+
+
+export function renderDocument(html, pictures) {
+  const fragment = sanitizeDocument(html);
+  Array.prototype.forEach.call(fragment.querySelectorAll('a:not([href])'), unwrap);
+  Array.prototype.forEach.call(fragment.querySelectorAll('img'), function (img) {
+    const which = /^picture-(\d+)$/.exec(img.getAttribute('title') || '');
+    const url = which ? pictures[Number(which[1])] : null;
+    img.removeAttribute('title');
+    if (url) img.setAttribute('src', url);
+    else img.parentNode.replaceChild(document.createTextNode(T.previewNoPicture), img);
+  });
+
+  Array.prototype.forEach.call(fragment.querySelectorAll('table'), function (table) {
+    if (table.parentNode.closest && table.parentNode.closest('table')) return;
+    const box = document.createElement('div');
+    box.className = 'table-wrap';
+    table.parentNode.insertBefore(box, table);
+    box.appendChild(table);
+  });
   return fragment;
 }
 

@@ -15,8 +15,11 @@ const STATIC = join(HERE, '..', '..', 'zcb_console', 'static');
 const read = (rel) => readFileSync(join(STATIC, rel), 'utf8');
 const moduleJs = readdirSync(join(STATIC, 'js')).filter((f) => f.endsWith('.js')).map((f) => 'js/' + f);
 const ownJs = moduleJs.concat(['sw.js']);
-const vendorFiles = readdirSync(join(STATIC, 'vendor'));
+const vendorFiles = readdirSync(join(STATIC, 'vendor')).filter((f) => f !== 'cmaps');
+const cmaps = readdirSync(join(STATIC, 'vendor', 'cmaps'));
 const vendored = vendorFiles.filter((f) => !/^LICENSE-|\.md$/.test(f));
+
+const onDemand = ['jbig2_nowasm_fallback.js', 'mammoth.browser.min.js', 'openjpeg_nowasm_fallback.js', 'pdf.min.js', 'pdf.worker.min.js'];
 const icons = readdirSync(join(STATIC, 'icons'));
 
 
@@ -65,7 +68,7 @@ test('untrusted text reaches the DOM through the sanitiser or as text: only sani
   for (const file of moduleJs.filter((f) => f !== 'js/render.js')) {
     const code = codeOnly(read(file));
     if (file !== 'js/markdown.js') assert.doesNotMatch(code, /renderMarkdown\(/, file + ' renders Markdown itself');
-    if (file !== 'js/sanitize.js') assert.doesNotMatch(code, /sanitizeToFragment\(/, file + ' sanitises by itself');
+    if (file !== 'js/sanitize.js') assert.doesNotMatch(code, /sanitize(?:ToFragment|Document)\(/, file + ' sanitises by itself');
   }
 });
 
@@ -83,7 +86,7 @@ test('nothing from another origin: no off-site URL in the page\'s own files', ()
 
 test('every vendored file is listed in VENDORED.md with its hash, and its licence is there', () => {
   const doc = read('vendor/VENDORED.md');
-  assert.deepEqual(vendored.sort(), ['katex.min.js', 'markdown-it.esm.min.js', 'noto-sans-math.woff2', 'purify.es.js']);
+  assert.deepEqual(vendored.sort(), ['katex.min.js', 'markdown-it.esm.min.js', 'noto-sans-math.woff2', 'purify.es.js', ...onDemand].sort());
   for (const name of vendored) {
     const sum = createHash('sha256').update(readFileSync(join(STATIC, 'vendor', name))).digest('hex');
     const row = doc.split('\n').find((line) => line.indexOf('| `' + name + '`') === 0);
@@ -92,9 +95,18 @@ test('every vendored file is listed in VENDORED.md with its hash, and its licenc
     const licence = /\(`(LICENSE-[^`]+)`\)/.exec(row);
     assert.ok(licence && vendorFiles.includes(licence[1]), name + ' licence file');
   }
+  assert.ok(cmaps.length > 0);
+  for (const name of cmaps) {
+    const sum = createHash('sha256').update(readFileSync(join(STATIC, 'vendor', 'cmaps', name))).digest('hex');
+    assert.match(name, /\.bcmap$/);
+    assert.ok(doc.includes('| `cmaps/' + name + '` | `' + sum + '` |'), 'cmaps/' + name);
+  }
   for (const file of vendorFiles.filter((f) => f.startsWith('LICENSE-'))) assert.ok(doc.includes('`' + file + '`'), file + ' named');
 
-  for (const name of ['mdurl', 'linkify-it', 'uc.micro', 'punycode.js', 'entities']) {
+  for (const name of ['mdurl', 'linkify-it', 'uc.micro', 'punycode.js', 'entities',
+
+    'base64-js', 'buffer', 'dingbat-to-unicode', 'ieee754', 'immediate', 'isarray', 'jszip', 'lie', 'lop', 'option', 'pako', 'process',
+    'set-immediate-shim', 'underscore', 'xmlbuilder', 'xmldom']) {
     assert.ok(vendorFiles.includes('LICENSE-' + name + '.txt'), name + ' licence file');
   }
 
@@ -102,6 +114,8 @@ test('every vendored file is listed in VENDORED.md with its hash, and its licenc
   for (const file of moduleJs.concat(['index.html', 'app.css'])) {
     for (const m of read(file).matchAll(/vendor\/([\w.-]+\.(?:js|woff2))/g)) used.add(m[1]);
   }
+
+  for (const m of read('vendor/pdf.worker.min.js').matchAll(/"(\w+_nowasm_fallback\.js)"/g)) used.add(m[1]);
   assert.deepEqual([...used].sort(), vendored.slice().sort());
 });
 
@@ -117,7 +131,10 @@ test('the service worker keeps the shell, all of it, and nothing else', () => {
   const sw = read('sw.js');
   const list = sw.slice(sw.indexOf('const SHELL'), sw.indexOf('];', sw.indexOf('const SHELL')));
   const paths = (list.match(/'([^']+)'/g) || []).map((s) => s.slice(1, -1));
-  const wanted = moduleJs.concat(vendored.map((f) => 'vendor/' + f), ['app.css'],
+  for (const file of onDemand) assert.ok(paths.indexOf('/static/vendor/' + file) < 0, 'not kept: ' + file);
+
+  for (const file of moduleJs) assert.doesNotMatch(read(file), /^import [^;]*(?:pdf\.min|mammoth)/m, file);
+  const wanted = moduleJs.concat(vendored.filter((f) => !onDemand.includes(f)).map((f) => 'vendor/' + f), ['app.css'],
     icons.map((f) => 'icons/' + f));
   for (const file of wanted) assert.ok(paths.indexOf('/static/' + file) >= 0, 'shell lists ' + file);
   for (const p of paths) {

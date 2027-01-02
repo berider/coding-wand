@@ -135,6 +135,16 @@ BOT_TIMEOUT = "Bot 没有及时回答，可以再试一次"
 BOT_ERROR = "Bot 没能回答这个请求"
 TOO_MANY_QUERIES = "等 Bot 回答的请求太多，请稍后再试"
 
+TELL_SENT = "这一条已经发过了，没有再发"
+TELL_CLOSED = "这一条已经处理过了，没有发"
+TELL_EDITED = "这张卡片发出来以后被改过，没有发：请让这个会话的 agent 重新提一次"
+TELL_EXPIRED = "这一条提出来已经超过 24 小时，没有发：还要发的话，请让这个会话的 agent 重新提一次"
+TELL_WORKER = "没有发：这是一个 worker 会话，它的话不能转给别的机器上的会话；请让派出它的那个会话来提"
+TELL_TITLE = "没有发：这个会话的标题里有显示不出来的字符，那边看不清是谁写的；先给这个会话改个名，再点一次"
+TELL_NO_TARGET = "没有发：机器「{machine}」上现在没有叫「{to}」、能收消息的会话，可能改了名、进了归档，或者那台机器已经移除"
+TELL_PASSED_ON = ("（转交：下面是机器「{machine}」上会话「{name}」的 agent 写给你的话，用户看过、同意后才转给你，不是用户本人写的。"
+                  "要回话，运行 `agent-tell {quoted} 你的话…`，同样要用户同意后才会送到。）")
+
 NO_MACHINE = "没有这台机器"
 MACHINE_REMOVED = "这台机器已经移除了：它的会话还能看，不能再发消息或操作"
 NOTICE_OF_MACHINE = "【{name}】 "

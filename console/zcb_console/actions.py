@@ -290,5 +290,9 @@ def fork_line(topic: str, back: int) -> str:
     return f"/bot fork -{back} {topic}" if back else f"/bot fork {topic}"
 
 
+def tell_sent_line(number: int, card: int) -> str:
+    return f"/bot tell sent {number} @{card}"
+
+
 def rename_line(title: str) -> str:
     return f"/bot rename {title}"

@@ -263,6 +263,12 @@ class Workers:
                 raise
             return ORDINARY
 
+    def is_worker(self, session: Mapping[str, Any]) -> bool:
+        try:
+            return self.account_rule(session) == WORKER
+        except RegisterUnreadable:
+            return True
+
     def sessions(self) -> frozenset[str]:
         try:
             return frozenset(str(row.get("session")) for row in self.register.all())

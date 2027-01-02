@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any
+
+from .uploads import referenced_path_ids
 
 ASK_MARK = "\u2753"
 
@@ -143,6 +146,9 @@ TELL_MARK = "\U0001f4e8"
 _TELL_HEAD = re.compile(
     r"\*\*\U0001f4e8 (?:第 (?P<zh>\d{1,9}) 条 · 转给「(?P<zh_name>.+)」\*\*（(?P<zh_state>.+)）"
     r"|No\. (?P<en>\d{1,9}) · for “(?P<en_name>.+)”\*\* \((?P<en_state>.+)\))")
+_TELL_HEAD_ACROSS = re.compile(
+    r"\*\*\U0001f4e8 (?:第 (?P<zh>\d{1,9}) 条 · 转给「(?P<zh_name>[^「」]+)」（机器「(?P<zh_machine>[^「」]+)」）\*\*（(?P<zh_state>.+)）"
+    r"|No\. (?P<en>\d{1,9}) · for “(?P<en_name>[^“”]+)” on “(?P<en_machine>[^“”]+)”\*\* \((?P<en_state>.+)\))")
 TELL_HEAD_MOST = 1000
 _TELL_WAITING = ("等你同意", "waiting for your OK")
 _TELL_SENT = re.compile(r"(?:已发送|sent) · (\d{1,2}:\d{2})")
@@ -150,6 +156,43 @@ _TELL_NOT_SENT = re.compile(r"(?:没有发：|not sent: )(.+)")
 _TELL_HOW = re.compile(
     r"`/tell ok (\d{1,9})` (?:发送，`/tell no \1` 不发；\d+ 小时内没有回复就不发。"
     r"|sends it, `/tell no \1` does not; without an answer within \d+ hours it is not sent\.)")
+_TELL_HOW_ACROSS = re.compile(
+    r"(?:要发，请点这张卡片上的「发送」（打 `/tell ok (?P<zh>\d{1,9})` 发不了）；`/tell no (?P=zh)` 不发；\d+ 小时内没有回复就不发。"
+    r"|To send it, press “Send” on this card \(typing `/tell ok (?P<en>\d{1,9})` won't\); `/tell no (?P=en)` does not send it; "
+    r"without an answer within \d+ hours it is not sent\.)")
+TELL_SECONDS = 24 * 3600
+TELL_TEXT_MOST = 8000
+_UNSEEN = ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp")
+_BLANK = frozenset((
+    0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, *range(0x180B, 0x1810), 0x2065, 0x2800, 0x3164, *range(0xFE00, 0xFE0F), 0xFFA0,
+    *range(0xFFF0, 0xFFF9), *range(0xE0100, 0xE01F0)))
+_EMOJI_SELECTOR = "\ufe0f"
+_MARKS_MOST = 2
+
+_OWN_MARKS = {0x300C: 0x300E, 0x300D: 0x300F, 0x201C: 0x2018, 0x201D: 0x2019, 0xFF08: 0xFF3B, 0xFF09: 0xFF3D,
+              ord("("): "[", ord(")"): "]", ord("*"): 0xFF0A, ord("`"): "'"}
+
+
+def name_key(value: str) -> str:
+    return " ".join(value.split()).translate(_OWN_MARKS)
+
+
+def all_seen(text: str) -> bool:
+    base, marks = "", 0
+    for char in text:
+        category = unicodedata.category(char)
+        if char in "\n\t":
+            base, marks = "", 0
+        elif category in _UNSEEN or ord(char) in _BLANK:
+            return False
+        elif category not in ("Mn", "Me"):
+            base, marks = category, 0
+        else:
+            marks += 1
+            seen = base[:1] in tuple("LNPS")
+            if (char == _EMOJI_SELECTOR and not (seen and marks == 1)) or marks > _MARKS_MOST or not (seen or base == "Mc"):
+                return False
+    return True
 
 
 _TELL_FENCE = re.compile(r"`{3,}")
@@ -177,19 +220,32 @@ def parse_tell(content: str) -> dict[str, Any] | None:
     lines = content.split("\n")
     if len(lines[0]) > TELL_HEAD_MOST:
         return None
-    head = _TELL_HEAD.fullmatch(lines[0])
-    if head is None or len(lines) < 3 or lines[1] != "":
+    if len(lines) < 3 or lines[1] != "":
+        return None
+    return _tell_data(lines, _TELL_HEAD_ACROSS.fullmatch(lines[0]), True) or _tell_data(lines, _TELL_HEAD.fullmatch(lines[0]), False)
+
+
+def _tell_data(lines: list[str], head: re.Match[str] | None, across: bool) -> dict[str, Any] | None:
+    if head is None:
         return None
     number = int(head.group("zh") or head.group("en"))
     said = head.group("zh_state") or head.group("en_state")
+    to, machine = head.group("zh_name") or head.group("en_name"), None
     rest = lines[2:]
+    fenced = _TELL_FENCE.fullmatch(rest[0]) is not None
     text = _tell_text(rest)
     if text is None:
         return None
+    if across:
+        machine = head.group("zh_machine") or head.group("en_machine")
+        if not fenced or len(text) > TELL_TEXT_MOST or not all_seen(text) or referenced_path_ids(text) \
+                or name_key(to) != to or name_key(machine) != machine:
+            return None
     at = why = None
     if said in _TELL_WAITING:
-        how = _TELL_HOW.fullmatch(rest[1]) if len(rest) == 2 and rest[0] == "" else None
-        if how is None or int(how.group(1)) != number:
+        pattern = _TELL_HOW_ACROSS if across else _TELL_HOW
+        how = pattern.fullmatch(rest[1]) if len(rest) == 2 and rest[0] == "" else None
+        if how is None or int(next(filter(None, how.groups()))) != number:
             return None
         state = "waiting"
     elif rest:
@@ -200,13 +256,13 @@ def parse_tell(content: str) -> dict[str, Any] | None:
         state, why = "not_sent", unsent.group(1)
     else:
         return None
-    return {"number": number, "to": head.group("zh_name") or head.group("en_name"), "state": state, "at": at,
-            "why": why, "text": text}
+    return {"number": number, "to": to, "state": state, "at": at, "why": why, "text": text,
+            **({} if machine is None else {"machine": machine})}
 
 
 def tell_field(row: Any) -> dict[str, Any]:
     card = parse_tell(row["content"]) if row["kind"] == "tell" else None
-    return {} if card is None else {"card": card}
+    return {} if card is None else {"card": {**card, **({} if row["delivered"] is None else {"delivered": True})}}
 
 
 MIN_LIST_OPTIONS = 2
